@@ -13,12 +13,23 @@ mcuboot_keys_init(ROOT_DIR ${REPO_ROOT})
 
 add_compile_options(-O0 -g3 -Wall -Wextra)
 
+# AddressSanitizer + UndefinedBehaviorSanitizer for all test targets
+option(TESTS_ENABLE_SANITIZERS "Build unit tests with ASan and UBSan" ON)
+if(TESTS_ENABLE_SANITIZERS)
+    add_compile_options(
+        -fsanitize=address,undefined
+        -fno-sanitize-recover=undefined
+        -fno-omit-frame-pointer
+    )
+    add_link_options(-fsanitize=address,undefined)
+endif()
+
 # Fetch Unity only if we are building tests
 include(FetchContent)
 FetchContent_Declare(
     Unity
     GIT_REPOSITORY https://github.com/ThrowTheSwitch/Unity.git
-    GIT_TAG        master
+    GIT_TAG        2b67b99a4a87db87ff8c28a3b7e405c3e56d65f0 # v2.7.0-14
 )
 FetchContent_MakeAvailable(Unity)
 
@@ -143,7 +154,7 @@ include(FetchContent)
 FetchContent_Declare(
     lwrb
     GIT_REPOSITORY https://github.com/MaJerle/lwrb.git
-    GIT_TAG        main
+    GIT_TAG        v3.3.0
 )
 
 FetchContent_MakeAvailable(lwrb)
