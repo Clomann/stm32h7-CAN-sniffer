@@ -161,6 +161,9 @@ extern uint8_t __lwip_heap_end[];
     (LWIP_MDNS_RESPONDER + LWIP_IGMP) /* Client data */
 #define MEMP_NUM_IGMP_GROUP            8 /* Max multicast groups */
 #define MDNS_RESP_USENETIF_EXTCALLBACK 1
+/* mDNS probing (mdns.c) and the mDNS kick timer (app_mdns.c) use sys_timeout()
+ * on top of the timers lwIP counts for its own modules. */
+#define MEMP_NUM_SYS_TIMEOUT (LWIP_NUM_SYS_TIMEOUT_INTERNAL + 2)
 
 /*-----------------------------------------------------------------------------*/
 /* USER CODE BEGIN 1 */
