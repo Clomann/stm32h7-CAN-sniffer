@@ -84,6 +84,7 @@ add_subdirectory(buffer)
 add_subdirectory(spi)
 add_subdirectory(app)
 add_subdirectory(bootloader)
+add_subdirectory(eth)
 
 # --- Create a custom "test_all" build target ---
 get_property(_unity_test_targets GLOBAL PROPERTY UNITY_TEST_TARGETS)
