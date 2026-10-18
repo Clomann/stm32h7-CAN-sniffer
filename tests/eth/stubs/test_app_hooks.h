@@ -1,0 +1,54 @@
+/*
+ * Spy/canned state of the application functions the web code calls into.
+ * Implemented in app_stubs.c; reset per test.
+ */
+#ifndef TEST_APP_HOOKS_H
+#define TEST_APP_HOOKS_H
+
+#include <stddef.h>
+#include <stdint.h>
+
+typedef struct
+{
+    /* WebInterface_*Hook (Core0Task0.c in the firmware) */
+    uint32_t get_action_calls;
+    uint8_t last_action;
+    uint32_t request_formatting_calls;
+    uint32_t last_cluster_size;
+    uint32_t last_log_file_size;
+    uint32_t last_log_file_count;
+    uint32_t reset_fw_verify_calls;
+    uint32_t request_fw_verify_calls;
+    uint32_t request_fw_apply_calls;
+    uint32_t prepare_fw_upload_calls;
+    uint8_t prepare_fw_upload_result;
+    uint8_t fw_verified;
+    uint8_t fw_verify_state;
+    uint32_t fw_verify_processed;
+    uint32_t fw_verify_total;
+    uint32_t settings_apply_calls;
+
+    /* FsCustom_Get* / appCanLogGet* telemetry (CanLogManager.c) */
+    uint32_t canlog_head_index;
+    uint32_t canlog_tail_index;
+    uint32_t canlog_capacity;
+    uint64_t canlog_frame_count;
+    uint8_t tracer_running;
+    uint32_t log_file_size;
+    uint32_t log_file_count;
+    uint32_t cluster_size;
+
+    /* UpdateIngestPipeline_* (IAP) */
+    uint32_t ingest_begin_calls;
+    uint32_t ingest_push_calls;
+    uint32_t ingest_finish_calls;
+    uint32_t ingest_abort_calls;
+    size_t ingest_bytes;
+} TestAppHooksType;
+
+extern TestAppHooksType test_app_hooks;
+
+/* Zeroes all counters and restores the default canned values. */
+void test_app_hooks_reset(void);
+
+#endif /* TEST_APP_HOOKS_H */
