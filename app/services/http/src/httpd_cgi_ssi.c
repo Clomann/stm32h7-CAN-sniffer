@@ -57,8 +57,14 @@ void httpd_ssi_init(void);
 void httpd_cgi_init(void);
 
 /* Html request for "/leds.cgi" will start LEDS_CGI_Handler */
-const tCGI CAN_CTL_CGI = {"/cancontrol.cgi", app_control_cgi_handler};
-const tCGI CAN_CFG_CGI = {"/can.cgi", CAN_config_CGI_Handler};
+#define CAN_CTL_CGI                                                            \
+    {                                                                          \
+        "/cancontrol.cgi", app_control_cgi_handler                             \
+    }
+#define CAN_CFG_CGI                                                            \
+    {                                                                          \
+        "/can.cgi", CAN_config_CGI_Handler                                     \
+    }
 
 /* Cgi call table, only one CGI used */
 tCGI CGI_TAB[] = {CAN_CTL_CGI, CAN_CFG_CGI};
