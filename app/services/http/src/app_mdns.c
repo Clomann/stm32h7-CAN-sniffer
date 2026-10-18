@@ -9,6 +9,7 @@
 static volatile int mdns_kick_timer_called = 0;
 static volatile int mdns_init_called       = 0;
 static volatile int app_mdns_poll_called   = 0;
+static uint8_t mdns_resp_initialized       = 0;
 
 #if LWIP_MDNS_RESPONDER
 static void srv_txt(struct mdns_service *service, void *txt_userdata)
@@ -69,9 +70,15 @@ void app_mdns_init(struct netif *netif)
     (void)mdns_init_called;
     mdns_init_called = 1; // Check this in debugger
 
-    mdns_resp_register_name_result_cb(app_mdns_report);
+    /* Runs again on every link-up; the responder itself must only be set up
+     * once (it binds its PCB and registers a static netif callback node). */
+    if (!mdns_resp_initialized)
+    {
+        mdns_resp_register_name_result_cb(app_mdns_report);
 
-    (void)mdns_resp_init();
+        (void)mdns_resp_init();
+        mdns_resp_initialized = 1;
+    }
     err_t err1;
     s8_t err2;
 
@@ -89,6 +96,7 @@ void app_mdns_init(struct netif *netif)
             NULL
         );
 
+        sys_untimeout(mdns_kick_timer, netif); /* still armed on re-init */
         mdns_kick_timer(netif); /* arm watchdog */
     }
     // Check these error codes in debugger
