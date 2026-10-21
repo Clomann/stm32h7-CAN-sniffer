@@ -8,6 +8,9 @@
 #include <stddef.h>
 #include <stdint.h>
 
+/* UpdateIngestPipeline_Push() keeps this many bytes for the tests. */
+#define TEST_APP_INGEST_CAPTURE_LEN (64U * 1024U)
+
 typedef struct
 {
     /* WebInterface_*Hook (Core0Task0.c in the firmware) */
@@ -40,10 +43,12 @@ typedef struct
 
     /* UpdateIngestPipeline_* (IAP) */
     uint32_t ingest_begin_calls;
+    uint32_t ingest_content_size;
     uint32_t ingest_push_calls;
     uint32_t ingest_finish_calls;
     uint32_t ingest_abort_calls;
     size_t ingest_bytes;
+    uint8_t ingest_data[TEST_APP_INGEST_CAPTURE_LEN]; /* first bytes pushed */
 } TestAppHooksType;
 
 extern TestAppHooksType test_app_hooks;
