@@ -4,7 +4,7 @@
  * The production stack is driven through its existing API: http_init() once,
  * then http_poll() while the fake tick advances. The test plays the peer on
  * the wire: it injects frames below ethernetif.c and decodes what the stack
- * transmits.
+ * transmits. Tests 8-11 talk HTTP through a minimal TCP client (tcp_peer.c).
  *
  * lwIP and the network code keep global state that cannot be reset, so each
  * test runs in its own forked process and starts from a fresh boot.
@@ -19,6 +19,11 @@
 
 #include "main.h"
 #include "HttpAbs.h"
+#include "SettingsHandler.h"
+#include "core_json.h"
+#include "fdcan.h"
+#include "httpd_post.h"
+#include "lwip/apps/fs.h"
 #include "lwip/def.h"
 #include "lwip/mem.h"
 #include "lwip/memp.h"
@@ -27,6 +32,7 @@
 #include "lwip/priv/memp_priv.h"
 
 #include "eth_frames.h"
+#include "tcp_peer.h"
 #include "test_app_hooks.h"
 #include "test_eth_wire.h"
 
@@ -39,6 +45,11 @@ extern const struct memp_desc memp_RX_POOL;
 #define DEVICE_IP ETH_IP4(192, 168, 3, 10)
 #define PEER_IP   ETH_IP4(192, 168, 3, 1)
 
+/* What the test's DHCP server hands out */
+#define DHCP_SERVER_IP ETH_IP4(192, 168, 3, 1)
+#define DHCP_LEASE_IP  ETH_IP4(192, 168, 3, 50)
+#define DHCP_NETMASK   ETH_IP4(255, 255, 255, 0)
+
 /* ethernetif.c: ETHERNETIF_INPUT_POLL_BUDGET, ETH_RX_BUFFER_CNT */
 #define RX_POLL_BUDGET 4U
 #define RX_POOL_SIZE   24U
@@ -48,6 +59,13 @@ extern const struct memp_desc memp_RX_POOL;
 /* app_mdns_poll() restarts mDNS every 30 s */
 #define MDNS_RESTART_WINDOW_MS 31000U
 #define FRAME_BUF_LEN          TEST_ETH_MAX_FRAME_LEN
+
+/* lwipopts.h: TCP_WND left at the lwIP default of 4 * TCP_MSS */
+#define DEVICE_TCP_WND (4U * 1460U)
+/* lwipopts.h: MEMP_NUM_PARALLEL_HTTPD_CONNS */
+#define HTTPD_MAX_CONNS 8U
+
+#define FW_IMAGE_LEN (32U * 1024U)
 
 static const uint8_t DeviceMac[6] = {0x00, 0x80, 0xE1, 0x00, 0x00, 0x00};
 static const uint8_t PeerMac[6]   = {0x02, 0x11, 0x22, 0x33, 0x44, 0x55};
@@ -99,6 +117,29 @@ void test_rx_ring_holds_one_buffer_per_descriptor_after_boot(void);
 void test_traffic_returns_all_buffers(void);
 void test_tx_chain_of_descriptor_count_is_sent_as_one_frame(void);
 void test_tx_chain_longer_than_descriptor_count_is_rejected(void);
+
+/* 6: DHCP */
+void test_DHCP_boot_sends_discover_from_device_mac(void);
+void test_DHCP_first_poll_restarts_discovery_with_new_xid(void);
+void test_DHCP_offer_and_ack_assign_the_offered_address(void);
+void test_DHCP_without_server_falls_back_to_static_address(void);
+
+/* 7: RX pool exhaustion */
+void test_rx_stops_on_exhausted_pool_and_resumes_when_freed(void);
+
+/* 8: HTTP GET */
+void test_HTTP_GET_index_returns_the_page_from_fsdata(void);
+void test_HTTP_GET_logger_status_returns_json_from_app_getters(void);
+
+/* 9: CGI and settings */
+void test_CGI_GET_action_start_calls_the_action_hook(void);
+void test_settings_POST_changes_app_settings_and_redirects(void);
+
+/* 10: firmware POST */
+void test_firmware_POST_hands_all_bytes_to_ingest_in_order(void);
+
+/* 11: connection limit */
+void test_connection_beyond_the_httpd_limit_is_reset(void);
 
 /* ===== runner: one process per test ===== */
 
@@ -166,6 +207,17 @@ int main(void)
     RUN_ISOLATED(test_traffic_returns_all_buffers);
     RUN_ISOLATED(test_tx_chain_of_descriptor_count_is_sent_as_one_frame);
     RUN_ISOLATED(test_tx_chain_longer_than_descriptor_count_is_rejected);
+    RUN_ISOLATED(test_DHCP_boot_sends_discover_from_device_mac);
+    RUN_ISOLATED(test_DHCP_first_poll_restarts_discovery_with_new_xid);
+    RUN_ISOLATED(test_DHCP_offer_and_ack_assign_the_offered_address);
+    RUN_ISOLATED(test_DHCP_without_server_falls_back_to_static_address);
+    RUN_ISOLATED(test_rx_stops_on_exhausted_pool_and_resumes_when_freed);
+    RUN_ISOLATED(test_HTTP_GET_index_returns_the_page_from_fsdata);
+    RUN_ISOLATED(test_HTTP_GET_logger_status_returns_json_from_app_getters);
+    RUN_ISOLATED(test_CGI_GET_action_start_calls_the_action_hook);
+    RUN_ISOLATED(test_settings_POST_changes_app_settings_and_redirects);
+    RUN_ISOLATED(test_firmware_POST_hands_all_bytes_to_ingest_in_order);
+    RUN_ISOLATED(test_connection_beyond_the_httpd_limit_is_reset);
 
     return UNITY_END();
 }
@@ -409,6 +461,154 @@ static struct pbuf *alloc_chain(uint32_t links, uint16_t link_len)
         }
     }
     return head;
+}
+
+/* Pops transmitted frames until a DHCP client message shows up. */
+static bool pop_dhcp_tx(uint8_t *buf, EthFrameType *frame, EthDhcpType *dhcp)
+{
+    while (pop_tx_until(ETH_TYPE_IPV4, ETH_IP_PROTO_UDP, buf, frame))
+    {
+        if ((frame->udp.dst_port == ETH_DHCP_SERVER_PORT)
+            && eth_dhcp_parse(frame->udp.data, frame->udp.data_len, dhcp))
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
+static void inject_dhcp_reply(uint8_t msg_type, uint32_t xid)
+{
+    static uint8_t frame[FRAME_BUF_LEN];
+    EthDhcpReplyType reply = {
+        .msg_type  = msg_type,
+        .xid       = xid,
+        .your_ip   = DHCP_LEASE_IP,
+        .server_ip = DHCP_SERVER_IP,
+        .netmask   = DHCP_NETMASK,
+        .router    = DHCP_SERVER_IP,
+        .lease_s   = 3600U,
+    };
+
+    memcpy(reply.client_mac, DeviceMac, sizeof(reply.client_mac));
+    inject(frame, eth_build_dhcp_reply(frame, PeerMac, &reply));
+}
+
+/* Stands in for lwIP holding on to received frames (e.g. queued TCP data). */
+static struct pbuf *HeldRx[RX_POOL_SIZE];
+static uint32_t HeldRxCount;
+
+static err_t hold_rx_input(struct pbuf *p, struct netif *inp)
+{
+    (void)inp;
+
+    if (HeldRxCount >= RX_POOL_SIZE)
+    {
+        return ERR_MEM; /* ethernetif_input() frees it */
+    }
+    HeldRx[HeldRxCount] = p;
+    HeldRxCount++;
+    return ERR_OK;
+}
+
+/* CAN settings the SSI tags and the settings POST work on. The firmware
+ * registers them from Core0Task0; can.shtml dereferences them. */
+static AppConfigType AppSettings;
+
+/* Device has its static address and the peer's MAC; HTTP can start. */
+static void bring_up_for_tcp(void)
+{
+    AppSettings = (AppConfigType){
+        .can1 = {.baudrate = 250000U, .mode = FDCAN_MODE_1},
+        .can2 = {.baudrate = 250000U, .mode = FDCAN_MODE_1},
+    };
+    (void)SettingsHandler_Init(&AppSettings);
+
+    bring_up_with_static_ip();
+    peer_announce();
+    tcp_peer_setup(PeerMac, PEER_IP, DeviceMac, DEVICE_IP);
+}
+
+/* One request per connection, as httpd closes after each response. */
+static void
+http_exchange(TcpPeerType *conn, uint16_t port, const char *req, size_t len)
+{
+    TEST_ASSERT_TRUE_MESSAGE(tcp_peer_connect(conn, port), "no connection");
+    TEST_ASSERT_TRUE_MESSAGE(tcp_peer_send(conn, req, len), "request stuck");
+    TEST_ASSERT_TRUE_MESSAGE(tcp_peer_wait_fin(conn), "device did not close");
+    TEST_ASSERT_TRUE_MESSAGE(tcp_peer_close(conn), "FIN not ACKed");
+}
+
+static void http_get(TcpPeerType *conn, uint16_t port, const char *path)
+{
+    char req[160];
+    int len = snprintf(
+        req,
+        sizeof(req),
+        "GET %s HTTP/1.1\r\nHost: can-sniffer.local\r\n\r\n",
+        path
+    );
+
+    TEST_ASSERT_TRUE((len > 0) && ((size_t)len < sizeof(req)));
+    http_exchange(conn, port, req, (size_t)len);
+}
+
+/* POST with the header and the body in one byte stream, so the body starts
+ * in the segment that carries the header (as browsers send small bodies). */
+static void http_post(
+    TcpPeerType *conn,
+    uint16_t port,
+    const char *path,
+    const uint8_t *body,
+    size_t body_len
+)
+{
+    static uint8_t req[256U + FW_IMAGE_LEN];
+    int hdr_len = snprintf(
+        (char *)req,
+        sizeof(req),
+        "POST %s HTTP/1.1\r\nHost: can-sniffer.local\r\n"
+        "Content-Length: %u\r\n\r\n",
+        path,
+        (unsigned)body_len
+    );
+
+    TEST_ASSERT_TRUE((hdr_len > 0) && ((size_t)hdr_len < 256U));
+    TEST_ASSERT_TRUE(body_len <= FW_IMAGE_LEN);
+    memcpy(&req[hdr_len], body, body_len);
+    http_exchange(conn, port, (const char *)req, (size_t)hdr_len + body_len);
+}
+
+/* The received byte stream as a C string. */
+static const char *response_text(TcpPeerType *conn)
+{
+    TEST_ASSERT_TRUE(conn->rx_len < sizeof(conn->rx));
+    conn->rx[conn->rx_len] = 0U;
+    return (const char *)conn->rx;
+}
+
+/* Status code from "HTTP/1.x NNN ...", 0 if the response has no status. */
+static unsigned http_status(TcpPeerType *conn)
+{
+    unsigned minor = 0U;
+    unsigned code  = 0U;
+
+    if (sscanf(response_text(conn), "HTTP/1.%u %u ", &minor, &code) != 2)
+    {
+        return 0U;
+    }
+    return code;
+}
+
+static const char *http_body(TcpPeerType *conn, size_t *len)
+{
+    const char *text = response_text(conn);
+    const char *body = strstr(text, "\r\n\r\n");
+
+    TEST_ASSERT_NOT_NULL_MESSAGE(body, "no end of header");
+    body += 4;
+    *len = conn->rx_len - (size_t)(body - text);
+    return body;
 }
 
 /* ===== 1: ARP ===== */
@@ -686,4 +886,372 @@ void test_tx_chain_longer_than_descriptor_count_is_rejected(void)
     TEST_ASSERT_EQUAL_UINT32(0U, test_eth_tx_pending());
     take_snapshot(&after);
     assert_snapshot_equal(&before, &after);
+}
+
+/* ===== 6: DHCP ===== */
+
+void test_DHCP_boot_sends_discover_from_device_mac(void)
+{
+    static uint8_t buf[FRAME_BUF_LEN];
+    static const uint8_t Broadcast[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
+    EthFrameType frame;
+    EthDhcpType dhcp;
+    size_t len;
+
+    /* The very first frame on the wire, before any poll. */
+    len = test_eth_pop_tx_frame(buf, sizeof(buf));
+    TEST_ASSERT_NOT_EQUAL(0U, len);
+    TEST_ASSERT_TRUE(eth_frame_parse(buf, len, &frame));
+
+    TEST_ASSERT_EQUAL_HEX8_ARRAY(Broadcast, frame.dst, 6);
+    TEST_ASSERT_EQUAL_HEX8_ARRAY(DeviceMac, frame.src, 6);
+    TEST_ASSERT_EQUAL_HEX16(ETH_TYPE_IPV4, frame.type);
+    TEST_ASSERT_EQUAL_UINT8(ETH_IP_PROTO_UDP, frame.ip.proto);
+    TEST_ASSERT_EQUAL_HEX32(0U, frame.ip.src);
+    TEST_ASSERT_EQUAL_HEX32(ETH_IP4(255, 255, 255, 255), frame.ip.dst);
+    TEST_ASSERT_EQUAL_UINT16(ETH_DHCP_CLIENT_PORT, frame.udp.src_port);
+    TEST_ASSERT_EQUAL_UINT16(ETH_DHCP_SERVER_PORT, frame.udp.dst_port);
+
+    TEST_ASSERT_TRUE(eth_dhcp_parse(frame.udp.data, frame.udp.data_len, &dhcp));
+    TEST_ASSERT_EQUAL_UINT8(1U, dhcp.op); /* BOOTREQUEST */
+    TEST_ASSERT_EQUAL_UINT8(ETH_DHCP_DISCOVER, dhcp.msg_type);
+    TEST_ASSERT_EQUAL_HEX8_ARRAY(DeviceMac, dhcp.chaddr, 6);
+}
+
+/* MX_LWIP_Init() starts DHCP, then the first http_poll() runs
+ * DHCP_Process() in state DHCP_START (set by the first link check), which
+ * restarts DHCP. An OFFER for the first DISCOVER is therefore ignored; with
+ * a real server the address comes with the 2 s retry. Pins today's
+ * behaviour. */
+void test_DHCP_first_poll_restarts_discovery_with_new_xid(void)
+{
+    static uint8_t buf[FRAME_BUF_LEN];
+    EthFrameType frame;
+    EthDhcpType first;
+    EthDhcpType second;
+
+    TEST_ASSERT_TRUE(pop_dhcp_tx(buf, &frame, &first));
+    TEST_ASSERT_EQUAL_UINT8(ETH_DHCP_DISCOVER, first.msg_type);
+
+    http_poll();
+
+    TEST_ASSERT_TRUE(pop_dhcp_tx(buf, &frame, &second));
+    TEST_ASSERT_EQUAL_UINT8(ETH_DHCP_DISCOVER, second.msg_type);
+    TEST_ASSERT_NOT_EQUAL(first.xid, second.xid);
+
+    /* An OFFER for the first transaction gets no REQUEST. */
+    inject_dhcp_reply(ETH_DHCP_OFFER, first.xid);
+    http_poll();
+    TEST_ASSERT_FALSE(pop_dhcp_tx(buf, &frame, &second));
+}
+
+void test_DHCP_offer_and_ack_assign_the_offered_address(void)
+{
+    static uint8_t buf[FRAME_BUF_LEN];
+    EthFrameType frame;
+    EthDhcpType discover;
+    EthDhcpType request;
+
+    /* The DISCOVER that counts is the one after the restart in the first
+     * poll (see test above). */
+    http_poll();
+    while (pop_dhcp_tx(buf, &frame, &discover))
+    {
+    }
+    TEST_ASSERT_EQUAL_UINT8(ETH_DHCP_DISCOVER, discover.msg_type);
+
+    inject_dhcp_reply(ETH_DHCP_OFFER, discover.xid);
+    http_poll();
+
+    TEST_ASSERT_TRUE_MESSAGE(
+        pop_dhcp_tx(buf, &frame, &request),
+        "no DHCP REQUEST"
+    );
+    TEST_ASSERT_EQUAL_UINT8(ETH_DHCP_REQUEST, request.msg_type);
+    TEST_ASSERT_EQUAL_HEX32(discover.xid, request.xid);
+    TEST_ASSERT_EQUAL_HEX32(DHCP_LEASE_IP, request.requested_ip);
+    TEST_ASSERT_EQUAL_HEX32(DHCP_SERVER_IP, request.server_id);
+
+    inject_dhcp_reply(ETH_DHCP_ACK, discover.xid);
+
+    /* lwIP probes the address with ARP before it binds it. */
+    for (uint32_t t = 0U; (t < 5000U) && (device_ip() == 0U); t += POLL_STEP_MS)
+    {
+        poll_for(POLL_STEP_MS);
+    }
+
+    TEST_ASSERT_EQUAL_HEX32(DHCP_LEASE_IP, device_ip());
+    TEST_ASSERT_EQUAL_HEX32(
+        DHCP_NETMASK,
+        lwip_ntohl(ip4_addr_get_u32(netif_ip4_netmask(&gnetif)))
+    );
+    TEST_ASSERT_EQUAL_HEX32(
+        DHCP_SERVER_IP,
+        lwip_ntohl(ip4_addr_get_u32(netif_ip4_gw(&gnetif)))
+    );
+}
+
+/* DHCP_Process() gives up once lwIP has sent more than MAX_DHCP_TRIES (4)
+ * DISCOVERs in the session restarted by the first poll. They go out 0, 2, 6,
+ * 14 and 30 s after boot (backoff 2, 4, 8, 16 s); the fallback follows the
+ * fifth within one 500 ms DHCP_Process() tick. */
+void test_DHCP_without_server_falls_back_to_static_address(void)
+{
+    uint32_t start = test_eth_tick();
+
+    bring_up_with_static_ip();
+
+    TEST_ASSERT_UINT32_WITHIN(500U, 30250U, test_eth_tick() - start);
+    TEST_ASSERT_EQUAL_HEX32(
+        ETH_IP4(255, 255, 255, 0),
+        lwip_ntohl(ip4_addr_get_u32(netif_ip4_netmask(&gnetif)))
+    );
+    TEST_ASSERT_EQUAL_HEX32(
+        ETH_IP4(192, 168, 3, 1),
+        lwip_ntohl(ip4_addr_get_u32(netif_ip4_gw(&gnetif)))
+    );
+}
+
+/* ===== 7: RX pool exhaustion ===== */
+
+/* RX_POOL has 24 buffers, 12 sit in the RX descriptors. Once lwIP holds the
+ * other 12 plus one more, a descriptor cannot be refilled: RxAllocStatus
+ * latches RX_ALLOC_ERROR and low_level_input() stops reading. Freeing a held
+ * buffer (pbuf_free_custom) clears the latch and reception resumes. */
+void test_rx_stops_on_exhausted_pool_and_resumes_when_freed(void)
+{
+    static uint8_t frame[FRAME_BUF_LEN];
+    const uint32_t held_max = RX_POOL_SIZE - ETH_RX_DESC_CNT + 1U;
+    netif_input_fn real_input;
+    uint32_t queued = 0U;
+    size_t len;
+
+    bring_up_with_static_ip();
+    test_eth_clear_tx();
+    len = eth_build_arp_request(frame, PeerMac, PEER_IP, DEVICE_IP);
+
+    real_input   = gnetif.input;
+    gnetif.input = hold_rx_input;
+
+    /* Each frame is read and held until a descriptor cannot be refilled. */
+    for (uint32_t i = 0U; i < held_max; i++)
+    {
+        inject(frame, len);
+        http_poll();
+    }
+    TEST_ASSERT_EQUAL_UINT32(held_max, HeldRxCount);
+    TEST_ASSERT_EQUAL_UINT32(0U, memp_free_count(&memp_RX_POOL));
+
+    /* Reception stops: frames stay in the ring until it is full. */
+    while (test_eth_inject_frame(frame, len))
+    {
+        queued++;
+        http_poll();
+    }
+    TEST_ASSERT_EQUAL_UINT32(ETH_RX_DESC_CNT - 1U, queued);
+    TEST_ASSERT_EQUAL_UINT32(queued, test_eth_rx_pending());
+    TEST_ASSERT_EQUAL_UINT32(held_max, HeldRxCount);
+
+    /* lwIP lets go of the buffers. */
+    gnetif.input = real_input;
+    for (uint32_t i = 0U; i < HeldRxCount; i++)
+    {
+        pbuf_free(HeldRx[i]);
+    }
+
+    for (uint32_t i = 0U; (i < 20U) && (test_eth_rx_pending() != 0U); i++)
+    {
+        http_poll();
+    }
+    TEST_ASSERT_EQUAL_UINT32(0U, test_eth_rx_pending());
+    TEST_ASSERT_EQUAL_UINT32(queued, count_tx(ETH_TYPE_ARP, ETH_ARP_OP_REPLY));
+    TEST_ASSERT_EQUAL_UINT32(
+        RX_POOL_SIZE - ETH_RX_DESC_CNT,
+        memp_free_count(&memp_RX_POOL)
+    );
+
+    /* And new frames get through again. */
+    inject(frame, len);
+    http_poll();
+    TEST_ASSERT_EQUAL_UINT32(1U, count_tx(ETH_TYPE_ARP, ETH_ARP_OP_REPLY));
+}
+
+/* ===== 8: HTTP GET ===== */
+
+void test_HTTP_GET_index_returns_the_page_from_fsdata(void)
+{
+    static TcpPeerType conn;
+    struct fs_file file;
+
+    bring_up_for_tcp();
+    http_get(&conn, 50000U, "/index.html");
+
+    /* fsdata holds the complete response, header included. */
+    TEST_ASSERT_EQUAL(ERR_OK, fs_open(&file, "/index.html"));
+    TEST_ASSERT_EQUAL_UINT(200U, http_status(&conn));
+    TEST_ASSERT_EQUAL_size_t((size_t)file.len, conn.rx_len);
+    TEST_ASSERT_EQUAL_HEX8_ARRAY(file.data, conn.rx, file.len);
+    fs_close(&file);
+}
+
+void test_HTTP_GET_logger_status_returns_json_from_app_getters(void)
+{
+    static TcpPeerType conn;
+    const char *body;
+    size_t body_len;
+
+    test_app_hooks.tracer_running     = 1U;
+    test_app_hooks.canlog_frame_count = (5ULL << 32) | 7U;
+
+    bring_up_for_tcp();
+    http_get(&conn, 50001U, "/logger/status");
+
+    TEST_ASSERT_EQUAL_UINT(200U, http_status(&conn));
+    body = http_body(&conn, &body_len);
+    TEST_ASSERT_EQUAL(JSONSuccess, JSON_Validate(body, body_len));
+    TEST_ASSERT_NOT_NULL(strstr(body, "\"active\":true,"));
+    TEST_ASSERT_NOT_NULL(
+        strstr(body, "\"frames_total_hi\":5,\"frames_total_lo\":7,")
+    );
+}
+
+/* ===== 9: CGI and settings ===== */
+
+void test_CGI_GET_action_start_calls_the_action_hook(void)
+{
+    static TcpPeerType conn;
+
+    bring_up_for_tcp();
+    http_get(&conn, 50010U, "/cancontrol.cgi?action=Start");
+
+    TEST_ASSERT_EQUAL_UINT32(1U, test_app_hooks.get_action_calls);
+    TEST_ASSERT_EQUAL_UINT8(1U, test_app_hooks.last_action);
+    /* The CGI answers with can.shtml. */
+    TEST_ASSERT_EQUAL_UINT(200U, http_status(&conn));
+}
+
+void test_settings_POST_changes_app_settings_and_redirects(void)
+{
+    static TcpPeerType conn;
+    static const char body[] =
+        "baud1=500000&mode1=2&baud2=1000000&action=apply";
+
+    bring_up_for_tcp();
+    http_post(
+        &conn,
+        50011U,
+        "/can.cgi",
+        (const uint8_t *)body,
+        sizeof(body) - 1U
+    );
+
+    TEST_ASSERT_EQUAL_UINT32(500000U, AppSettings.can1.baudrate);
+    TEST_ASSERT_EQUAL_UINT8(FDCAN_MODE_2, AppSettings.can1.mode);
+    TEST_ASSERT_EQUAL_UINT32(1000000U, AppSettings.can2.baudrate);
+    TEST_ASSERT_EQUAL_UINT8(FDCAN_MODE_1, AppSettings.can2.mode);
+    TEST_ASSERT_EQUAL_UINT8(1U, AppSettings.updated);
+    /* The last pair has no trailing '&'; httpd_post_finished() flushes it. */
+    TEST_ASSERT_EQUAL_UINT32(1U, test_app_hooks.settings_apply_calls);
+
+    TEST_ASSERT_EQUAL_UINT(303U, http_status(&conn));
+    TEST_ASSERT_NOT_NULL(
+        strstr(response_text(&conn), "\r\nLocation: /can.shtml\r\n")
+    );
+}
+
+/* ===== 10: firmware POST ===== */
+
+/* The image is larger than the device's TCP window, so the upload only
+ * completes if httpd_post_receive_data() keeps reopening the window
+ * (httpd_post_data_recved()). */
+void test_firmware_POST_hands_all_bytes_to_ingest_in_order(void)
+{
+    static TcpPeerType conn;
+    static uint8_t image[FW_IMAGE_LEN];
+    uint32_t x = 0x12345678UL;
+
+    for (size_t i = 0U; i < sizeof(image); i++)
+    {
+        x        = (x * 1103515245UL) + 12345UL;
+        image[i] = (uint8_t)(x >> 16);
+    }
+
+    bring_up_for_tcp();
+    http_post(&conn, 50020U, "/iap/upload", image, sizeof(image));
+
+    TEST_ASSERT_TRUE_MESSAGE(
+        conn.window_waits > 0U,
+        "upload never filled the device's window"
+    );
+    /* Everything handed on: the window is open again. lwIP moves the
+     * advertised right edge only in steps of at least one MSS (silly window
+     * avoidance), so the tail of the last segment may not show yet. */
+    TEST_ASSERT_TRUE(conn.snd_wnd > (DEVICE_TCP_WND - TCP_PEER_MSS));
+    TEST_ASSERT_TRUE(conn.snd_wnd <= DEVICE_TCP_WND);
+
+    TEST_ASSERT_EQUAL_UINT32(1U, test_app_hooks.ingest_begin_calls);
+    TEST_ASSERT_EQUAL_UINT32(sizeof(image), test_app_hooks.ingest_content_size);
+    TEST_ASSERT_EQUAL_size_t(sizeof(image), test_app_hooks.ingest_bytes);
+    TEST_ASSERT_EQUAL_HEX8_ARRAY(
+        image,
+        test_app_hooks.ingest_data,
+        sizeof(image)
+    );
+    TEST_ASSERT_TRUE(test_app_hooks.ingest_push_calls > 1U);
+    TEST_ASSERT_EQUAL_UINT32(1U, test_app_hooks.ingest_finish_calls);
+    TEST_ASSERT_EQUAL_UINT32(0U, test_app_hooks.ingest_abort_calls);
+    TEST_ASSERT_EQUAL_UINT32(1U, test_app_hooks.request_fw_verify_calls);
+    TEST_ASSERT_EQUAL_UINT8(1U, HttpdPost_IsIapUploadReady());
+
+    TEST_ASSERT_EQUAL_UINT(303U, http_status(&conn));
+}
+
+/* ===== 11: connection limit ===== */
+
+/* MEMP_NUM_TCP_PCB is one more than MEMP_NUM_PARALLEL_HTTPD_CONNS (8): all
+ * 8 connections are served in parallel. The 9th completes the handshake, but
+ * httpd has no connection state left and resets it at once. */
+void test_connection_beyond_the_httpd_limit_is_reset(void)
+{
+    static TcpPeerType conns[HTTPD_MAX_CONNS + 1U];
+    static const char req[] = "GET /index.html HTTP/1.1\r\n\r\n";
+    const uint32_t count    = HTTPD_MAX_CONNS + 1U;
+
+    bring_up_for_tcp();
+
+    for (uint32_t i = 0U; i < count; i++)
+    {
+        tcp_peer_syn(&conns[i], (uint16_t)(50100U + i));
+    }
+    tcp_peer_run(1000U);
+
+    for (uint32_t i = 0U; i < HTTPD_MAX_CONNS; i++)
+    {
+        TEST_ASSERT_EQUAL_MESSAGE(
+            TCP_PEER_ESTABLISHED,
+            conns[i].state,
+            "connection within the httpd limit"
+        );
+    }
+    TEST_ASSERT_EQUAL_MESSAGE(
+        TCP_PEER_RESET,
+        conns[HTTPD_MAX_CONNS].state,
+        "connection beyond the httpd limit"
+    );
+
+    /* The accepted connections are all open at once and served normally. */
+    for (uint32_t i = 0U; i < HTTPD_MAX_CONNS; i++)
+    {
+        TEST_ASSERT_TRUE(tcp_peer_send(&conns[i], req, sizeof(req) - 1U));
+    }
+    for (uint32_t i = 0U; i < HTTPD_MAX_CONNS; i++)
+    {
+        TEST_ASSERT_TRUE(tcp_peer_wait_fin(&conns[i]));
+        TEST_ASSERT_TRUE(tcp_peer_close(&conns[i]));
+        TEST_ASSERT_EQUAL_UINT(200U, http_status(&conns[i]));
+    }
+
+    /* Once a connection is closed, a new attempt gets through. */
+    http_get(&conns[HTTPD_MAX_CONNS], 50200U, "/index.html");
+    TEST_ASSERT_EQUAL_UINT(200U, http_status(&conns[HTTPD_MAX_CONNS]));
 }

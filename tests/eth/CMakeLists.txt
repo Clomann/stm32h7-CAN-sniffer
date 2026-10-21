@@ -141,6 +141,7 @@ add_unity_test(NAME ETH_Test TARGET test_eth
     SOURCES
         test_eth.c
         eth_frames.c
+        tcp_peer.c
     LIBS
         eth
 )

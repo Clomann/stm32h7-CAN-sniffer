@@ -272,6 +272,7 @@ UpdateIngestPipelineStatusType UpdateIngestPipeline_Begin(
 )
 {
     test_app_hooks.ingest_begin_calls++;
+    test_app_hooks.ingest_content_size = content_size;
     memset(context, 0, sizeof(*context));
     context->expected_size = content_size;
     context->active        = 1U;
@@ -284,7 +285,25 @@ UpdateIngestPipelineStatusType UpdateIngestPipeline_Push(
     size_t len
 )
 {
-    (void)data;
+    size_t keep = 0U;
+
+    if (test_app_hooks.ingest_bytes < TEST_APP_INGEST_CAPTURE_LEN)
+    {
+        keep = TEST_APP_INGEST_CAPTURE_LEN - test_app_hooks.ingest_bytes;
+    }
+    if (keep > len)
+    {
+        keep = len;
+    }
+    if (keep > 0U)
+    {
+        memcpy(
+            &test_app_hooks.ingest_data[test_app_hooks.ingest_bytes],
+            data,
+            keep
+        );
+    }
+
     test_app_hooks.ingest_push_calls++;
     test_app_hooks.ingest_bytes += len;
     context->received_size += (uint32_t)len;
