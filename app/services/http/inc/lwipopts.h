@@ -149,6 +149,11 @@ extern uint8_t __lwip_heap_end[];
 /* Keep long-running firmware uploads alive while still releasing failed sockets quickly. */
 #define HTTPD_MAX_RETRIES 180U
 
+/* One TCP PCB per httpd connection plus one: lwIP's default (5) dropped SYNs
+ * from the 6th parallel connection on without an answer. With the spare PCB
+ * a connection beyond the httpd limit is accepted and reset by httpd at once. */
+#define MEMP_NUM_TCP_PCB (MEMP_NUM_PARALLEL_HTTPD_CONNS + 1U)
+
 // mDNS to use .local hostname
 
 #define LWIP_NETIF_STATUS_CALLBACK     1 /* Enable the callback */
