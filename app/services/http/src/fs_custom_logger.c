@@ -10,6 +10,7 @@
 #include "fs_custom_internal.h"
 #include "CanLogBuffer.h"
 #include "ErrorRecorder.h"
+#include "EthAppPort.h"
 
 #if LWIP_HTTPD_CUSTOM_FILES
 
@@ -167,7 +168,7 @@ static bool FsCustom_BuildErrorRecorderJson(
     size_t offset = 0U;
 
     if ((NULL == buffer) || (NULL == payload_size)
-        || (0U != ErrorRecorder_GetSnapshot(&Snapshot)))
+        || (0U != EthAppPort_GetErrorSnapshot(&Snapshot)))
     {
         return false;
     }
@@ -286,62 +287,64 @@ bool FsCustomLogger_RenderStatus(
     FsCustomFdcanHealthStatsType Can1FdcanHealth      = {0U};
     FsCustomFdcanHealthStatsType Can2FdcanHealth      = {0U};
 
-    if (0 != FsCustom_IsTracerRunning(&IsTracerRunning))
+    if (0 != EthAppPort_IsTracerRunning(&IsTracerRunning))
     {
         IsTracerRunning = 1;
     }
 
-    AnyFrameLost = FsCustom_IsAnyFrameLostFlag();
-    (void)FsCustom_GetPreallocErrorFlag(&PreallocErrors);
-    FsCustom_GetBusloadCan1(&BusLoadCan1);
-    FsCustom_GetBusloadCan2(&BusLoadCan2);
-    if (0U != FsCustom_GetCanLogBufferTelemetry(&BufferTelemetry))
+    AnyFrameLost = EthAppPort_IsAnyFrameLostFlag();
+    (void)EthAppPort_GetPreallocErrorFlag(&PreallocErrors);
+    EthAppPort_GetBusloadCan1(&BusLoadCan1);
+    EthAppPort_GetBusloadCan2(&BusLoadCan2);
+    if (0U != EthAppPort_GetCanLogBufferTelemetry(&BufferTelemetry))
     {
         memset(&BufferTelemetry, 0, sizeof(BufferTelemetry));
         BufferTelemetry.rb1_bytes_capacity = LOG_BUFFER_SIZE;
     }
-    if (0U != FsCustom_GetCanAbsRxHighWaterCan1(&CanAbsRxHighWaterCan1))
+    if (0U != EthAppPort_GetCanAbsRxHighWaterCan1(&CanAbsRxHighWaterCan1))
     {
         CanAbsRxHighWaterCan1 = 0U;
     }
-    if (0U != FsCustom_GetCanAbsRxHighWaterCan2(&CanAbsRxHighWaterCan2))
+    if (0U != EthAppPort_GetCanAbsRxHighWaterCan2(&CanAbsRxHighWaterCan2))
     {
         CanAbsRxHighWaterCan2 = 0U;
     }
-    if (0U != FsCustom_GetCanAbsRxCapacity(&CanAbsRxCapacity))
+    if (0U != EthAppPort_GetCanAbsRxCapacity(&CanAbsRxCapacity))
     {
         CanAbsRxCapacity = 0U;
     }
     if (0U
-        != FsCustom_GetCanAbsHwRxFifoHighWaterCan1(&CanAbsHwRxFifoHighWaterCan1
+        != EthAppPort_GetCanAbsHwRxFifoHighWaterCan1(
+            &CanAbsHwRxFifoHighWaterCan1
         ))
     {
         CanAbsHwRxFifoHighWaterCan1 = 0U;
     }
     if (0U
-        != FsCustom_GetCanAbsHwRxFifoHighWaterCan2(&CanAbsHwRxFifoHighWaterCan2
+        != EthAppPort_GetCanAbsHwRxFifoHighWaterCan2(
+            &CanAbsHwRxFifoHighWaterCan2
         ))
     {
         CanAbsHwRxFifoHighWaterCan2 = 0U;
     }
-    if (0U != FsCustom_GetCanAbsHwRxFifoCapacity(&CanAbsHwRxFifoCapacity))
+    if (0U != EthAppPort_GetCanAbsHwRxFifoCapacity(&CanAbsHwRxFifoCapacity))
     {
         CanAbsHwRxFifoCapacity = 0U;
     }
-    if (0U != FsCustom_GetFdcanMsgPortHighWater(&FdcanMsgPortHighWater))
+    if (0U != EthAppPort_GetFdcanMsgPortHighWater(&FdcanMsgPortHighWater))
     {
         FdcanMsgPortHighWater = 0U;
     }
-    if (0U != FsCustom_GetFdcanMsgPortCapacity(&FdcanMsgPortCapacity))
+    if (0U != EthAppPort_GetFdcanMsgPortCapacity(&FdcanMsgPortCapacity))
     {
         FdcanMsgPortCapacity = 0U;
     }
-    if (0U != FsCustom_GetCanLogFrameCount(&FrameCount))
+    if (0U != EthAppPort_GetCanLogFrameCount(&FrameCount))
     {
         FrameCount = 0U;
     }
     if (0U
-        != FsCustom_GetCanLogSdTimingMaxUs(
+        != EthAppPort_GetCanLogSdTimingMaxUs(
             &SdWriteMaxUs,
             &SdSyncMaxUs,
             &SdStoreBlockMaxUs
@@ -351,10 +354,10 @@ bool FsCustomLogger_RenderStatus(
         SdSyncMaxUs       = 0U;
         SdStoreBlockMaxUs = 0U;
     }
-    (void)FsCustom_GetStaticTxReplayStatsCan1(&Can1TxReplayStats);
-    (void)FsCustom_GetStaticTxReplayStatsCan2(&Can2TxReplayStats);
-    (void)FsCustom_GetCanAbsFdcanHealthCan1(&Can1FdcanHealth);
-    (void)FsCustom_GetCanAbsFdcanHealthCan2(&Can2FdcanHealth);
+    (void)EthAppPort_GetStaticTxReplayStatsCan1(&Can1TxReplayStats);
+    (void)EthAppPort_GetStaticTxReplayStatsCan2(&Can2TxReplayStats);
+    (void)EthAppPort_GetCanAbsFdcanHealthCan1(&Can1FdcanHealth);
+    (void)EthAppPort_GetCanAbsFdcanHealthCan2(&Can2FdcanHealth);
     FrameCountHi = (unsigned long)((FrameCount >> 32) & 0xFFFFFFFFULL);
     FrameCountLo = (unsigned long)(FrameCount & 0xFFFFFFFFULL);
 

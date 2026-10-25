@@ -4,6 +4,7 @@
 #include <stdlib.h>
 
 #include "WebInterface.h"
+#include "EthAppPort.h"
 #include "CanLogManager.h"
 
 static uint32_t appParseUint32(const char *value)
@@ -51,11 +52,11 @@ void appCtrlCgiHandler(
             {
                 if (strcmp(value, "Stop") == 0)
                 {
-                    WebInterface_GetActionHook(0);
+                    EthAppPort_RequestAction(0);
                 }
                 else if (strcmp(value, "Start") == 0)
                 {
-                    WebInterface_GetActionHook(1);
+                    EthAppPort_RequestAction(1);
                 }
                 else if (strcmp(value, "Format") == 0)
                 {
@@ -98,7 +99,7 @@ void appCtrlCgiHandler(
                 log_file_count = file_count;
             }
 
-            WebInterface_RequestFormattingHook(
+            EthAppPort_RequestFormatting(
                 cluster_size,
                 log_file_size,
                 log_file_count

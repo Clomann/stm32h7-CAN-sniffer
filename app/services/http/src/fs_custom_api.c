@@ -6,7 +6,7 @@
 #include <stdio.h>
 
 #include "fs_custom_internal.h"
-#include "MmcAdapter.h"
+#include "EthAppPort.h"
 #include "instrumentation.h"
 #include "build_manifest.h"
 
@@ -49,10 +49,10 @@ bool FsCustomApi_RenderCard(
 {
     SdCidRegisterType cid = {0};
     uint32_t sector_count = 0U;
-    uint8_t have_cid      = (SD_E_OK == MMCAdapter_GetCardId(&cid));
+    uint8_t have_cid      = (ETH_APP_PORT_OK == EthAppPort_GetCardId(&cid));
     int n;
 
-    (void)MMCAdapter_GetSectorCount(&sector_count);
+    (void)EthAppPort_GetCardSectorCount(&sector_count);
 
     n = snprintf(
         buffer,

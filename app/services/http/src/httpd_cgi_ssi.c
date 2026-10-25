@@ -22,6 +22,7 @@
 #include "lwip/apps/httpd.h"
 #include "http_cgi_ssi.h"
 #include "WebInterface.h"
+#include "EthAppPort.h"
 
 #include <string.h>
 #include <stdlib.h>
@@ -74,7 +75,7 @@ tCGI CGI_TAB[] = {CAN_CTL_CGI, CAN_CFG_CGI};
   */
 u16_t Handler(int iIndex, char *pcInsert, int iInsertLen)
 {
-    return (u16_t)http_app_get_setting(iIndex, pcInsert, iInsertLen);
+    return (u16_t)EthAppPort_GetSetting(iIndex, pcInsert, iInsertLen);
 }
 
 const char *CAN_config_CGI_Handler(
@@ -84,7 +85,7 @@ const char *CAN_config_CGI_Handler(
     char *pcValue[]
 )
 {
-    http_app_set_setting(iIndex, iNumParams, pcParam, pcValue);
+    EthAppPort_SetSettings(iIndex, iNumParams, pcParam, pcValue);
 
     /* uri to send after cgi call*/
     return "/can.shtml";

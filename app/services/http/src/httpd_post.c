@@ -3,8 +3,7 @@
 #include <stdint.h>
 
 #include "httpd_post.h"
-#include "UpdateIngestPipeline.h"
-#include "WebInterface.h"
+#include "EthAppPort.h"
 
 #include "lwip/tcp.h"
 #include "lwip/apps/httpd.h"
@@ -87,7 +86,7 @@ static void HttpdPost_ClearSingleIapSession(HttpdPostStateMapType *entry)
     {
         if (entry->ps.iap_failed == 0u)
         {
-            (void)UpdateIngestPipeline_Abort(&entry->ps.iap_pipeline);
+            (void)EthAppPort_FwIngestAbort(&entry->ps.iap_pipeline);
         }
         if (current_connection == entry->conn)
         {
@@ -151,7 +150,7 @@ static void consume_byte(HttpdPostStateType *ps, char c)
         break;
     case '&':
         ps->val[ps->vlen] = 0;
-        httpd_post_cb(ps->key, ps->val);
+        EthAppPort_PostSetting(ps->key, ps->val);
         ps->klen = ps->vlen = ps->phase = 0;
         break;
     default:
@@ -228,7 +227,7 @@ err_t httpd_post_begin(
                 UPDATE_INGEST_PIPELINE_E_OK;
 
             /* Binary mode requires a known positive content size and ingest begin. */
-            WebInterface_ResetFirmwareVerifyHook();
+            EthAppPort_ResetFirmwareVerify();
             HttpdPost_SetIapUploadStatus(
                 HTTPD_IAP_UPLOAD_STATE_IN_PROGRESS,
                 0u,
@@ -241,7 +240,7 @@ err_t httpd_post_begin(
 
             if (content_len > 0)
             {
-                ingest_begin_status = UpdateIngestPipeline_Begin(
+                ingest_begin_status = EthAppPort_FwIngestBegin(
                     &ps->iap_pipeline,
                     (u32_t)content_len
                 );
@@ -348,7 +347,7 @@ err_t httpd_post_receive_data(void *connection, struct pbuf *p)
                     push_len = (u16_t)remaining;
                 }
 
-                ingest_push_status = UpdateIngestPipeline_Push(
+                ingest_push_status = EthAppPort_FwIngestPush(
                     &ps->iap_pipeline,
                     (const uint8_t *)q->payload,
                     push_len
@@ -366,7 +365,7 @@ err_t httpd_post_receive_data(void *connection, struct pbuf *p)
                         HTTPD_IAP_UPLOAD_ERROR_PUSH,
                         (uint8_t)ingest_push_status
                     );
-                    (void)UpdateIngestPipeline_Abort(&ps->iap_pipeline);
+                    (void)EthAppPort_FwIngestAbort(&ps->iap_pipeline);
                     continue;
                 }
 
@@ -426,7 +425,7 @@ void httpd_post_finished(
                 if (ps->phase == 1 && ps->vlen)
                 {
                     ps->val[ps->vlen] = 0;
-                    httpd_post_cb(ps->key, ps->val);
+                    EthAppPort_PostSetting(ps->key, ps->val);
                 }
             }
             else if (ps->iap_failed != 0u)
@@ -444,7 +443,7 @@ void httpd_post_finished(
             /* IAP path: finalize only when full body was forwarded. */
             else if (ps->received != ps->content_len)
             {
-                (void)UpdateIngestPipeline_Abort(&ps->iap_pipeline);
+                (void)EthAppPort_FwIngestAbort(&ps->iap_pipeline);
                 HttpdPost_SetIapUploadStatus(
                     HTTPD_IAP_UPLOAD_STATE_ERROR,
                     ps->received,
@@ -458,7 +457,7 @@ void httpd_post_finished(
             else
             {
                 UpdateIngestPipelineStatusType ingest_finish_status =
-                    UpdateIngestPipeline_Finish(&ps->iap_pipeline);
+                    EthAppPort_FwIngestFinish(&ps->iap_pipeline);
 
                 if (ingest_finish_status != UPDATE_INGEST_PIPELINE_E_OK)
                 {
@@ -474,7 +473,7 @@ void httpd_post_finished(
                 }
                 else
                 {
-                    WebInterface_RequestFirmwareVerifyHook();
+                    EthAppPort_RequestFirmwareVerify();
                     HttpdPost_SetIapUploadStatus(
                         HTTPD_IAP_UPLOAD_STATE_READY,
                         ps->content_len,

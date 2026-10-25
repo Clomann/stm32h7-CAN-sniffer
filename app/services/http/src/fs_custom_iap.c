@@ -8,7 +8,7 @@
 #include "fs_custom.h"
 #include "fs_custom_internal.h"
 #include "httpd_post.h"
-#include "WebInterface.h"
+#include "EthAppPort.h"
 
 #ifndef APP_VERSION
 #define APP_VERSION "0.0.0-unknown"
@@ -56,7 +56,7 @@ bool FsCustomIap_RenderStatus(
     const char *error_reason_name = "none";
     int n                         = 0;
 
-    if (0 != FsCustom_IsTracerRunning(&is_logger_active))
+    if (0 != EthAppPort_IsTracerRunning(&is_logger_active))
     {
         is_logger_active = 1u;
     }
@@ -64,12 +64,12 @@ bool FsCustomIap_RenderStatus(
     HttpdPost_GetIapUploadState(&upload_state, &upload_received, &upload_total);
     HttpdPost_GetIapUploadError(&upload_error, &ingest_status);
     upload_ready = HttpdPost_IsIapUploadReady();
-    WebInterface_GetFirmwareVerifyStatusHook(
+    EthAppPort_GetFirmwareVerifyStatus(
         &verify_state,
         &verify_processed,
         &verify_total
     );
-    is_verified = WebInterface_IsFirmwareVerifiedHook();
+    is_verified = EthAppPort_IsFirmwareVerified();
     apply_ready = (is_logger_active == 0u && is_verified != 0u) ? 1u : 0u;
 
     switch (upload_state)
@@ -203,7 +203,7 @@ bool FsCustomIap_RenderPrepare(
     const char *ok_text      = "false";
     int n                    = 0;
 
-    if (0 != FsCustom_IsTracerRunning(&is_logger_active))
+    if (0 != EthAppPort_IsTracerRunning(&is_logger_active))
     {
         is_logger_active = 1u;
     }
@@ -216,7 +216,7 @@ bool FsCustomIap_RenderPrepare(
     {
         HttpdPost_ResetIapUploadSession();
 
-        if (0u == WebInterface_PrepareFirmwareUploadHook())
+        if (0u == EthAppPort_PrepareFirmwareUpload())
         {
             reason = "prepare_failed";
         }
@@ -255,12 +255,12 @@ bool FsCustomIap_RenderApply(
     const char *ok_text      = "false";
     int n                    = 0;
 
-    if (0 != FsCustom_IsTracerRunning(&is_logger_active))
+    if (0 != EthAppPort_IsTracerRunning(&is_logger_active))
     {
         is_logger_active = 1u;
     }
 
-    is_verified = WebInterface_IsFirmwareVerifiedHook();
+    is_verified = EthAppPort_IsFirmwareVerified();
 
     if (0u != is_logger_active)
     {
@@ -272,7 +272,7 @@ bool FsCustomIap_RenderApply(
     }
     else
     {
-        WebInterface_RequestFirmwareApplyHook();
+        EthAppPort_RequestFirmwareApply();
         HttpdPost_ClearIapUploadReady();
         ok_text = "true";
         reason  = "reboot_requested";
