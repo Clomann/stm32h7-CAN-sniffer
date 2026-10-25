@@ -24,6 +24,13 @@ if(TESTS_ENABLE_SANITIZERS)
     add_link_options(-fsanitize=address,undefined)
 endif()
 
+# gcov counters for all test targets; report with the "coverage" target
+option(TESTS_ENABLE_COVERAGE "Build unit tests with gcov coverage counters" ON)
+if(TESTS_ENABLE_COVERAGE)
+    add_compile_options(--coverage)
+    add_link_options(--coverage)
+endif()
+
 # Fetch Unity only if we are building tests
 include(FetchContent)
 FetchContent_Declare(
@@ -64,6 +71,17 @@ endforeach()
 enable_testing()
 set(CTEST_OUTPUT_ON_FAILURE ON)
 
+# Runs before any test (fixture, see add_unity_test): deletes old .gcda files
+if(TESTS_ENABLE_COVERAGE)
+    add_test(NAME COVERAGE_Reset
+        COMMAND ${CMAKE_COMMAND} -DDIR=${CMAKE_BINARY_DIR}
+                -P ${CMAKE_CURRENT_SOURCE_DIR}/cmake/remove_gcda.cmake
+    )
+    set_tests_properties(COVERAGE_Reset PROPERTIES
+        FIXTURES_SETUP coverage_reset
+    )
+endif()
+
 include(${CMAKE_CURRENT_SOURCE_DIR}/cmake/UnityTest.cmake)
 
 # Compile definitions for code built as if for the CM7 target
@@ -89,3 +107,30 @@ add_subdirectory(eth)
 # --- Create a custom "test_all" build target ---
 get_property(_unity_test_targets GLOBAL PROPERTY UNITY_TEST_TARGETS)
 add_custom_target(tests DEPENDS ${_unity_test_targets})
+
+# --- Coverage report of production code (run ctest first) ---
+if(TESTS_ENABLE_COVERAGE)
+    find_program(GCOVR_EXECUTABLE gcovr)
+    if(GCOVR_EXECUTABLE)
+        set(COVERAGE_DIR "${CMAKE_BINARY_DIR}/coverage")
+        add_custom_target(coverage
+            COMMAND ${CMAKE_COMMAND} -E make_directory ${COVERAGE_DIR}
+            COMMAND ${GCOVR_EXECUTABLE}
+                    --root ${REPO_ROOT}
+                    --object-directory ${CMAKE_BINARY_DIR}
+                    --filter ${REPO_ROOT}/app/
+                    --filter ${REPO_ROOT}/platform/
+                    --filter ${REPO_ROOT}/middleware/
+                    --filter ${REPO_ROOT}/adapters/
+                    --filter ${REPO_ROOT}/bootloader/
+                    --html-details ${COVERAGE_DIR}/index.html
+                    --txt ${COVERAGE_DIR}/coverage.txt
+                    --print-summary
+            WORKING_DIRECTORY ${REPO_ROOT}
+            COMMENT "Writing coverage report to ${COVERAGE_DIR}"
+            VERBATIM
+        )
+    else()
+        message(STATUS "gcovr not found: coverage target not available")
+    endif()
+endif()

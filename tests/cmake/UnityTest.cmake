@@ -18,5 +18,10 @@ function(add_unity_test)
     endif()
 
     add_test(NAME ${T_NAME} COMMAND ${T_TARGET})
+    if(TESTS_ENABLE_COVERAGE)
+        set_tests_properties(${T_NAME} PROPERTIES
+            FIXTURES_REQUIRED coverage_reset
+        )
+    endif()
     set_property(GLOBAL APPEND PROPERTY UNITY_TEST_TARGETS ${T_TARGET})
 endfunction()
