@@ -2,7 +2,7 @@
 
 #include "unity.h"
 
-#include "HttpAbs.h"
+#include "EthAbs.h"
 
 #include "eth_frames.h"
 #include "tcp_peer.h"
@@ -40,7 +40,7 @@ static void inject(const uint8_t *frame, size_t len)
 
     for (uint32_t i = 0U; !queued && (i < 8U); i++)
     {
-        http_poll();
+        EthAbs_Poll();
         queued = test_eth_inject_frame(frame, len);
     }
     TEST_ASSERT_TRUE_MESSAGE(queued, "TCP peer: RX ring full");
@@ -241,7 +241,7 @@ void tcp_peer_run(uint32_t ms)
     for (uint32_t t = 0U; t < ms; t += TCP_PEER_STEP_MS)
     {
         test_eth_tick_advance(TCP_PEER_STEP_MS);
-        http_poll();
+        EthAbs_Poll();
         serve_tx();
     }
 }

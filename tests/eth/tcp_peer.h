@@ -7,7 +7,7 @@
  * within the window the device advertises.
  *
  * Time only moves inside tcp_peer_run(), which advances the fake tick, calls
- * http_poll() and hands every frame the device sends to the matching
+ * EthAbs_Poll() and hands every frame the device sends to the matching
  * connection. ARP requests for the peer's address are answered there too.
  */
 #ifndef TCP_PEER_H

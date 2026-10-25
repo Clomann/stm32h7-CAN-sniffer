@@ -1,8 +1,8 @@
 /*
  * Ethernet/lwIP/HTTP host tests.
  *
- * The production stack is driven through its existing API: http_init() once,
- * then http_poll() while the fake tick advances. The test plays the peer on
+ * The production stack is driven through its API: EthAbs_Init() once, then
+ * EthAbs_Poll() while the fake tick advances. The test plays the peer on
  * the wire: it injects frames below ethernetif.c and decodes what the stack
  * transmits. Tests 8-13 talk HTTP through a minimal TCP client (tcp_peer.c).
  *
@@ -18,7 +18,7 @@
 #include "unity.h"
 
 #include "main.h"
-#include "HttpAbs.h"
+#include "EthAbs.h"
 #include "SettingsHandler.h"
 #include "core_json.h"
 #include "fdcan.h"
@@ -87,7 +87,7 @@ void setUp(void)
 
     /* LAN8742_Init() busy-waits 2 s on the tick. */
     test_eth_tick_free_running(true);
-    http_init();
+    TEST_ASSERT_EQUAL(COMM_SUCCESS, EthAbs_Init());
     test_eth_tick_free_running(false);
 }
 
@@ -251,7 +251,7 @@ static void poll_for(uint32_t ms)
     for (uint32_t t = 0U; t < ms; t += POLL_STEP_MS)
     {
         test_eth_tick_advance(POLL_STEP_MS);
-        http_poll();
+        EthAbs_Poll();
     }
 }
 
@@ -267,7 +267,7 @@ static void bring_up_with_static_ip(void)
          t += POLL_STEP_MS)
     {
         test_eth_tick_advance(POLL_STEP_MS);
-        http_poll();
+        EthAbs_Poll();
     }
 
     TEST_ASSERT_EQUAL_HEX32_MESSAGE(DEVICE_IP, device_ip(), "no IP address");
@@ -356,7 +356,7 @@ static void peer_announce(void)
     size_t len = eth_build_arp_request(frame, PeerMac, PEER_IP, DEVICE_IP);
 
     inject(frame, len);
-    http_poll();
+    EthAbs_Poll();
     test_eth_clear_tx();
 }
 
@@ -453,7 +453,7 @@ static void ping_round_trip(uint16_t seq)
         sizeof(data)
     );
     inject(frame, len);
-    http_poll();
+    EthAbs_Poll();
 
     TEST_ASSERT_TRUE_MESSAGE(
         pop_tx_until(ETH_TYPE_IPV4, ETH_IP_PROTO_ICMP, reply, &parsed),
@@ -646,7 +646,7 @@ void test_ARP_request_for_device_ip_gets_reply(void)
 
     len = eth_build_arp_request(frame, PeerMac, PEER_IP, DEVICE_IP);
     inject(frame, len);
-    http_poll();
+    EthAbs_Poll();
 
     TEST_ASSERT_TRUE_MESSAGE(
         pop_tx_until(ETH_TYPE_ARP, 0U, frame, &reply),
@@ -676,7 +676,7 @@ void test_ARP_request_for_other_ip_is_ignored(void)
         ETH_IP4(192, 168, 3, 99)
     );
     inject(frame, len);
-    http_poll();
+    EthAbs_Poll();
 
     TEST_ASSERT_EQUAL_UINT32(0U, count_tx(ETH_TYPE_ARP, ETH_ARP_OP_REPLY));
 }
@@ -706,7 +706,7 @@ void test_ICMP_echo_request_gets_reply_with_same_id_seq_and_data(void)
         sizeof(data)
     );
     inject(frame, len);
-    http_poll();
+    EthAbs_Poll();
 
     TEST_ASSERT_TRUE_MESSAGE(
         pop_tx_until(ETH_TYPE_IPV4, ETH_IP_PROTO_ICMP, frame, &reply),
@@ -810,14 +810,14 @@ void test_one_poll_reads_at_most_the_rx_budget(void)
     }
     TEST_ASSERT_EQUAL_UINT32(frames, test_eth_rx_pending());
 
-    http_poll();
+    EthAbs_Poll();
     TEST_ASSERT_EQUAL_UINT32(frames - RX_POLL_BUDGET, test_eth_rx_pending());
     TEST_ASSERT_EQUAL_UINT32(
         RX_POLL_BUDGET,
         count_tx(ETH_TYPE_ARP, ETH_ARP_OP_REPLY)
     );
 
-    http_poll();
+    EthAbs_Poll();
     TEST_ASSERT_EQUAL_UINT32(0U, test_eth_rx_pending());
     TEST_ASSERT_EQUAL_UINT32(
         frames - RX_POLL_BUDGET,
@@ -854,7 +854,7 @@ void test_traffic_returns_all_buffers(void)
 
         len = eth_build_arp_request(frame, PeerMac, PEER_IP, DEVICE_IP);
         inject(frame, len);
-        http_poll();
+        EthAbs_Poll();
         test_eth_clear_tx();
     }
 
@@ -940,7 +940,7 @@ void test_DHCP_boot_sends_discover_from_device_mac(void)
     TEST_ASSERT_EQUAL_HEX8_ARRAY(DeviceMac, dhcp.chaddr, 6);
 }
 
-/* MX_LWIP_Init() starts DHCP, then the first http_poll() runs
+/* MX_LWIP_Init() starts DHCP, then the first EthAbs_Poll() runs
  * DHCP_Process() in state DHCP_START (set by the first link check), which
  * restarts DHCP. An OFFER for the first DISCOVER is therefore ignored; with
  * a real server the address comes with the 2 s retry. Pins today's
@@ -955,7 +955,7 @@ void test_DHCP_first_poll_restarts_discovery_with_new_xid(void)
     TEST_ASSERT_TRUE(pop_dhcp_tx(buf, &frame, &first));
     TEST_ASSERT_EQUAL_UINT8(ETH_DHCP_DISCOVER, first.msg_type);
 
-    http_poll();
+    EthAbs_Poll();
 
     TEST_ASSERT_TRUE(pop_dhcp_tx(buf, &frame, &second));
     TEST_ASSERT_EQUAL_UINT8(ETH_DHCP_DISCOVER, second.msg_type);
@@ -963,7 +963,7 @@ void test_DHCP_first_poll_restarts_discovery_with_new_xid(void)
 
     /* An OFFER for the first transaction gets no REQUEST. */
     inject_dhcp_reply(ETH_DHCP_OFFER, first.xid);
-    http_poll();
+    EthAbs_Poll();
     TEST_ASSERT_FALSE(pop_dhcp_tx(buf, &frame, &second));
 }
 
@@ -976,14 +976,14 @@ void test_DHCP_offer_and_ack_assign_the_offered_address(void)
 
     /* The DISCOVER that counts is the one after the restart in the first
      * poll (see test above). */
-    http_poll();
+    EthAbs_Poll();
     while (pop_dhcp_tx(buf, &frame, &discover))
     {
     }
     TEST_ASSERT_EQUAL_UINT8(ETH_DHCP_DISCOVER, discover.msg_type);
 
     inject_dhcp_reply(ETH_DHCP_OFFER, discover.xid);
-    http_poll();
+    EthAbs_Poll();
 
     TEST_ASSERT_TRUE_MESSAGE(
         pop_dhcp_tx(buf, &frame, &request),
@@ -1059,7 +1059,7 @@ void test_rx_stops_on_exhausted_pool_and_resumes_when_freed(void)
     for (uint32_t i = 0U; i < held_max; i++)
     {
         inject(frame, len);
-        http_poll();
+        EthAbs_Poll();
     }
     TEST_ASSERT_EQUAL_UINT32(held_max, HeldRxCount);
     TEST_ASSERT_EQUAL_UINT32(0U, memp_free_count(&memp_RX_POOL));
@@ -1068,7 +1068,7 @@ void test_rx_stops_on_exhausted_pool_and_resumes_when_freed(void)
     while (test_eth_inject_frame(frame, len))
     {
         queued++;
-        http_poll();
+        EthAbs_Poll();
     }
     TEST_ASSERT_EQUAL_UINT32(ETH_RX_DESC_CNT - 1U, queued);
     TEST_ASSERT_EQUAL_UINT32(queued, test_eth_rx_pending());
@@ -1083,7 +1083,7 @@ void test_rx_stops_on_exhausted_pool_and_resumes_when_freed(void)
 
     for (uint32_t i = 0U; (i < 20U) && (test_eth_rx_pending() != 0U); i++)
     {
-        http_poll();
+        EthAbs_Poll();
     }
     TEST_ASSERT_EQUAL_UINT32(0U, test_eth_rx_pending());
     TEST_ASSERT_EQUAL_UINT32(queued, count_tx(ETH_TYPE_ARP, ETH_ARP_OP_REPLY));
@@ -1094,7 +1094,7 @@ void test_rx_stops_on_exhausted_pool_and_resumes_when_freed(void)
 
     /* And new frames get through again. */
     inject(frame, len);
-    http_poll();
+    EthAbs_Poll();
     TEST_ASSERT_EQUAL_UINT32(1U, count_tx(ETH_TYPE_ARP, ETH_ARP_OP_REPLY));
 }
 

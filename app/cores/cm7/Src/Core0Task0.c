@@ -16,7 +16,7 @@
 #include "nvic_irg_config.h"
 
 #include "FileHandler.h"
-#include "HttpAbs.h"
+#include "EthAbs.h"
 #include "SettingsHandler.h"
 #include "CanAbs.h"
 #include "fdcan.h"
@@ -505,7 +505,10 @@ static void Core0Task0Main(void *parameters)
         Error_Handler();
     }
 
-    http_init();
+    if (COMM_SUCCESS != EthAbs_Init())
+    {
+        Error_Handler();
+    }
 
     if (RES_OK != AppCtrlData.mountRes)
     {
@@ -581,7 +584,7 @@ static void Core0Task0Main(void *parameters)
     {
         uint8_t canConfigChanged = 0U;
 
-        http_poll();
+        EthAbs_Poll();
         if (AppCtrlData.canTracerActionPending)
         {
             if (AppCtrlData.canTracerActionDelayPolls > 0U)
