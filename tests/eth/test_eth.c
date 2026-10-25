@@ -4,7 +4,7 @@
  * The production stack is driven through its existing API: http_init() once,
  * then http_poll() while the fake tick advances. The test plays the peer on
  * the wire: it injects frames below ethernetif.c and decodes what the stack
- * transmits. Tests 8-11 talk HTTP through a minimal TCP client (tcp_peer.c).
+ * transmits. Tests 8-13 talk HTTP through a minimal TCP client (tcp_peer.c).
  *
  * lwIP and the network code keep global state that cannot be reset, so each
  * test runs in its own forked process and starts from a fresh boot.
@@ -141,6 +141,19 @@ void test_firmware_POST_hands_all_bytes_to_ingest_in_order(void);
 /* 11: connection limit */
 void test_connection_beyond_the_httpd_limit_is_reset(void);
 
+/* 12: log download */
+void test_log_download_streams_the_file_byte_for_byte(void);
+void test_log_download_of_a_missing_file_returns_404(void);
+void test_log_download_read_error_ends_the_response_early(void);
+void test_logs_meta_and_config_render_values_from_the_app(void);
+
+/* 13: IAP pages */
+void test_iap_status_reports_the_verify_state(void);
+void test_iap_prepare_is_refused_while_the_logger_runs(void);
+void test_iap_prepare_erases_the_slot_when_the_logger_is_stopped(void);
+void test_iap_apply_is_refused_for_an_unverified_image(void);
+void test_iap_apply_requests_a_reboot_for_a_verified_image(void);
+
 /* ===== runner: one process per test ===== */
 
 static void run_isolated(UnityTestFunction func, const char *name, int line)
@@ -218,6 +231,15 @@ int main(void)
     RUN_ISOLATED(test_settings_POST_changes_app_settings_and_redirects);
     RUN_ISOLATED(test_firmware_POST_hands_all_bytes_to_ingest_in_order);
     RUN_ISOLATED(test_connection_beyond_the_httpd_limit_is_reset);
+    RUN_ISOLATED(test_log_download_streams_the_file_byte_for_byte);
+    RUN_ISOLATED(test_log_download_of_a_missing_file_returns_404);
+    RUN_ISOLATED(test_log_download_read_error_ends_the_response_early);
+    RUN_ISOLATED(test_logs_meta_and_config_render_values_from_the_app);
+    RUN_ISOLATED(test_iap_status_reports_the_verify_state);
+    RUN_ISOLATED(test_iap_prepare_is_refused_while_the_logger_runs);
+    RUN_ISOLATED(test_iap_prepare_erases_the_slot_when_the_logger_is_stopped);
+    RUN_ISOLATED(test_iap_apply_is_refused_for_an_unverified_image);
+    RUN_ISOLATED(test_iap_apply_requests_a_reboot_for_a_verified_image);
 
     return UNITY_END();
 }
@@ -1254,4 +1276,224 @@ void test_connection_beyond_the_httpd_limit_is_reset(void)
     /* Once a connection is closed, a new attempt gets through. */
     http_get(&conns[HTTPD_MAX_CONNS], 50200U, "/index.html");
     TEST_ASSERT_EQUAL_UINT(200U, http_status(&conns[HTTPD_MAX_CONNS]));
+}
+
+/* ===== 12: log download ===== */
+
+/* Larger than the device's TCP window, so httpd reads the file in several
+ * fs_read_custom() calls. */
+#define LOG_FILE_LEN (20U * 1024U)
+
+static void fill_log_file(uint8_t *data, size_t len)
+{
+    uint32_t x = 0x0BADF00DUL;
+
+    for (size_t i = 0U; i < len; i++)
+    {
+        x       = (x * 1103515245UL) + 12345UL;
+        data[i] = (uint8_t)(x >> 16);
+    }
+}
+
+void test_log_download_streams_the_file_byte_for_byte(void)
+{
+    static TcpPeerType conn;
+    static uint8_t log_file[LOG_FILE_LEN];
+    const char *body;
+    size_t body_len;
+
+    fill_log_file(log_file, sizeof(log_file));
+    test_app_hooks.log_file_data = log_file;
+    test_app_hooks.log_file_len  = sizeof(log_file);
+
+    bring_up_for_tcp();
+    http_get(&conn, 50300U, "/logs/CAN.LOG3");
+
+    TEST_ASSERT_EQUAL_UINT(200U, http_status(&conn));
+    /* httpd adds Content-Length only for FS_FILE_FLAGS_HEADER_PERSISTENT,
+     * which FsCustomLogs_OpenFile() does not set: the end of the file is the
+     * end of the connection. */
+    TEST_ASSERT_NULL(strstr(response_text(&conn), "Content-Length:"));
+    body = http_body(&conn, &body_len);
+    TEST_ASSERT_EQUAL_size_t(sizeof(log_file), body_len);
+    TEST_ASSERT_EQUAL_HEX8_ARRAY(log_file, body, sizeof(log_file));
+
+    TEST_ASSERT_EQUAL_UINT32(1U, test_app_hooks.log_file_open_calls);
+    TEST_ASSERT_EQUAL_STRING(
+        "/logs/CAN.LOG3",
+        test_app_hooks.log_file_open_name
+    );
+    TEST_ASSERT_TRUE(test_app_hooks.log_file_read_calls > 1U);
+    TEST_ASSERT_EQUAL_UINT32(1U, test_app_hooks.log_file_close_calls);
+}
+
+void test_log_download_of_a_missing_file_returns_404(void)
+{
+    static TcpPeerType conn;
+
+    bring_up_for_tcp();
+    http_get(&conn, 50301U, "/logs/CAN.LOG9");
+
+    TEST_ASSERT_EQUAL_UINT(404U, http_status(&conn));
+    TEST_ASSERT_EQUAL_UINT32(1U, test_app_hooks.log_file_open_calls);
+    TEST_ASSERT_EQUAL_UINT32(0U, test_app_hooks.log_file_read_calls);
+    /* Nothing was opened, so nothing is closed. */
+    TEST_ASSERT_EQUAL_UINT32(0U, test_app_hooks.log_file_close_calls);
+}
+
+/* A failing SD read ends the response: the client gets the bytes read so far,
+ * then the connection closes. Without a Content-Length it cannot tell this
+ * from a complete download. */
+void test_log_download_read_error_ends_the_response_early(void)
+{
+    static TcpPeerType conn;
+    static uint8_t log_file[LOG_FILE_LEN];
+    const char *body;
+    size_t body_len;
+
+    fill_log_file(log_file, sizeof(log_file));
+    test_app_hooks.log_file_data    = log_file;
+    test_app_hooks.log_file_len     = sizeof(log_file);
+    test_app_hooks.log_file_fail_at = sizeof(log_file) / 2U;
+
+    bring_up_for_tcp();
+    http_get(&conn, 50302U, "/logs/CAN.LOG3");
+
+    TEST_ASSERT_EQUAL_UINT(200U, http_status(&conn));
+    body = http_body(&conn, &body_len);
+    TEST_ASSERT_TRUE(body_len <= test_app_hooks.log_file_fail_at);
+    TEST_ASSERT_EQUAL_HEX8_ARRAY(log_file, body, body_len);
+    TEST_ASSERT_EQUAL_UINT32(1U, test_app_hooks.log_file_close_calls);
+}
+
+void test_logs_meta_and_config_render_values_from_the_app(void)
+{
+    static TcpPeerType meta;
+    static TcpPeerType config;
+    size_t body_len;
+
+    test_app_hooks.canlog_head_index = 5U;
+    test_app_hooks.canlog_tail_index = 2U;
+
+    bring_up_for_tcp();
+    http_get(&meta, 50303U, "/logs/meta");
+    http_get(&config, 50304U, "/logs/config");
+
+    TEST_ASSERT_EQUAL_UINT(200U, http_status(&meta));
+    TEST_ASSERT_EQUAL_STRING(
+        "{\"head\":5,\"tail\":2,\"capacity\":64,\"latest\":\"CAN.LOG4\","
+        "\"file_size\":\"4194304\"}",
+        http_body(&meta, &body_len)
+    );
+    TEST_ASSERT_EQUAL_UINT(200U, http_status(&config));
+    TEST_ASSERT_EQUAL_STRING(
+        "{\"cluster_size\":32768,\"log_file_size\":4194304,"
+        "\"log_file_count\":64}",
+        http_body(&config, &body_len)
+    );
+    /* Rendered routes never touch the log file. */
+    TEST_ASSERT_EQUAL_UINT32(0U, test_app_hooks.log_file_open_calls);
+    TEST_ASSERT_EQUAL_UINT32(0U, test_app_hooks.log_file_close_calls);
+}
+
+/* ===== 13: IAP pages ===== */
+
+void test_iap_status_reports_the_verify_state(void)
+{
+    static TcpPeerType conn;
+    const char *body;
+    size_t body_len;
+
+    test_app_hooks.tracer_running      = 0U;
+    test_app_hooks.fw_verify_state     = 2U; /* verifying */
+    test_app_hooks.fw_verify_processed = 100U;
+    test_app_hooks.fw_verify_total     = 400U;
+
+    bring_up_for_tcp();
+    http_get(&conn, 50310U, "/iap/status");
+
+    TEST_ASSERT_EQUAL_UINT(200U, http_status(&conn));
+    body = http_body(&conn, &body_len);
+    TEST_ASSERT_EQUAL(JSONSuccess, JSON_Validate(body, body_len));
+    TEST_ASSERT_NOT_NULL(strstr(body, "\"logger_active\":false,"));
+    TEST_ASSERT_NOT_NULL(strstr(body, "\"upload_state\":\"idle\","));
+    TEST_ASSERT_NOT_NULL(strstr(
+        body,
+        "\"verify_state\":\"in_progress\",\"verify_processed\":100,"
+        "\"verify_total\":400,\"verified\":false,\"apply_ready\":false,"
+    ));
+}
+
+void test_iap_prepare_is_refused_while_the_logger_runs(void)
+{
+    static TcpPeerType conn;
+    size_t body_len;
+
+    test_app_hooks.tracer_running = 1U;
+
+    bring_up_for_tcp();
+    http_get(&conn, 50311U, "/iap/prepare");
+
+    TEST_ASSERT_EQUAL_UINT(200U, http_status(&conn));
+    TEST_ASSERT_EQUAL_STRING(
+        "{\"ok\":false,\"reason\":\"logger_running\"}",
+        http_body(&conn, &body_len)
+    );
+    TEST_ASSERT_EQUAL_UINT32(0U, test_app_hooks.prepare_fw_upload_calls);
+}
+
+void test_iap_prepare_erases_the_slot_when_the_logger_is_stopped(void)
+{
+    static TcpPeerType conn;
+    size_t body_len;
+
+    test_app_hooks.tracer_running = 0U;
+
+    bring_up_for_tcp();
+    http_get(&conn, 50312U, "/iap/prepare");
+
+    TEST_ASSERT_EQUAL_UINT(200U, http_status(&conn));
+    TEST_ASSERT_EQUAL_STRING(
+        "{\"ok\":true,\"reason\":\"slot_erased\"}",
+        http_body(&conn, &body_len)
+    );
+    TEST_ASSERT_EQUAL_UINT32(1U, test_app_hooks.prepare_fw_upload_calls);
+}
+
+void test_iap_apply_is_refused_for_an_unverified_image(void)
+{
+    static TcpPeerType conn;
+    size_t body_len;
+
+    test_app_hooks.tracer_running = 0U;
+    test_app_hooks.fw_verified    = 0U;
+
+    bring_up_for_tcp();
+    http_get(&conn, 50313U, "/iap/apply");
+
+    TEST_ASSERT_EQUAL_UINT(200U, http_status(&conn));
+    TEST_ASSERT_EQUAL_STRING(
+        "{\"ok\":false,\"reason\":\"image_not_verified\"}",
+        http_body(&conn, &body_len)
+    );
+    TEST_ASSERT_EQUAL_UINT32(0U, test_app_hooks.request_fw_apply_calls);
+}
+
+void test_iap_apply_requests_a_reboot_for_a_verified_image(void)
+{
+    static TcpPeerType conn;
+    size_t body_len;
+
+    test_app_hooks.tracer_running = 0U;
+    test_app_hooks.fw_verified    = 1U;
+
+    bring_up_for_tcp();
+    http_get(&conn, 50314U, "/iap/apply");
+
+    TEST_ASSERT_EQUAL_UINT(200U, http_status(&conn));
+    TEST_ASSERT_EQUAL_STRING(
+        "{\"ok\":true,\"reason\":\"reboot_requested\"}",
+        http_body(&conn, &body_len)
+    );
+    TEST_ASSERT_EQUAL_UINT32(1U, test_app_hooks.request_fw_apply_calls);
 }

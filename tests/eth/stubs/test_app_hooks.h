@@ -1,6 +1,6 @@
 /*
- * Spy/canned state behind EthAppPort.h, the calls the web code makes into the
- * application. Implemented in app_stubs.c; reset per test.
+ * Spy/canned state of the application functions EthAppPort.c forwards the
+ * web code's calls to. Implemented in app_stubs.c; reset per test.
  */
 #ifndef TEST_APP_HOOKS_H
 #define TEST_APP_HOOKS_H
@@ -8,7 +8,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* EthAppPort_FwIngestPush() keeps this many bytes for the tests. */
+/* UpdateIngestPipeline_Push() keeps this many bytes for the tests. */
 #define TEST_APP_INGEST_CAPTURE_LEN (64U * 1024U)
 
 typedef struct
@@ -49,6 +49,16 @@ typedef struct
     uint32_t ingest_abort_calls;
     size_t ingest_bytes;
     uint8_t ingest_data[TEST_APP_INGEST_CAPTURE_LEN]; /* first bytes pushed */
+
+    /* Log file on the SD card (FileHandler.c); no file while data is NULL */
+    const uint8_t *log_file_data;
+    uint32_t log_file_len;
+    uint32_t log_file_fail_at; /* reads beyond this offset fail */
+    uint32_t log_file_pos;
+    uint32_t log_file_open_calls;
+    uint32_t log_file_read_calls;
+    uint32_t log_file_close_calls;
+    char log_file_open_name[64];
 } TestAppHooksType;
 
 extern TestAppHooksType test_app_hooks;
