@@ -8,6 +8,8 @@ list(APPEND sources_SRCS
     ${CMAKE_CURRENT_LIST_DIR}/SpiAbs/SpiAbs.c
     ${CMAKE_CURRENT_LIST_DIR}/SpiAbs/SpiAbsHooks.c
     ${CMAKE_CURRENT_LIST_DIR}/CanAbs/CanAbs.c 
+    ${CMAKE_CURRENT_LIST_DIR}/eth/eth.c
+    ${CMAKE_CURRENT_LIST_DIR}/EthAbs/EthAbs.c
     ${CMAKE_CURRENT_LIST_DIR}/comm/CommManager/CommManager.c 
     ${CMAKE_CURRENT_LIST_DIR}/comm/CommManager/CommFactory.c 
     ${CMAKE_CURRENT_LIST_DIR}/fdcan/fdcan.c
@@ -23,6 +25,8 @@ list(APPEND include_path_DIRS
     ${CMAKE_CURRENT_LIST_DIR}/spi
     ${CMAKE_CURRENT_LIST_DIR}/SpiAbs
     ${CMAKE_CURRENT_LIST_DIR}/CanAbs
+    ${CMAKE_CURRENT_LIST_DIR}/eth
+    ${CMAKE_CURRENT_LIST_DIR}/EthAbs
     ${CMAKE_CURRENT_LIST_DIR}/comm/CommHandle
     ${CMAKE_CURRENT_LIST_DIR}/comm/CommManager
     ${CMAKE_CURRENT_LIST_DIR}/fdcan

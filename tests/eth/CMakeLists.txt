@@ -53,7 +53,9 @@ add_library(eth STATIC
     ${eth_lwip_SRCS}
 
     # Production code under test
-    ${HTTP_DIR}/HttpAbs.c
+    ${REPO_ROOT}/platform/drivers/eth/eth.c
+    ${REPO_ROOT}/platform/drivers/EthAbs/EthAbs.c
+    ${REPO_ROOT}/platform/drivers/comm/CommManager/CommManager.c
     ${HTTP_DIR}/WebInterface.c
     ${HTTP_DIR}/src/app_ethernet.c
     ${HTTP_DIR}/src/app_mdns.c
@@ -76,6 +78,7 @@ add_library(eth STATIC
     ${CMAKE_CURRENT_SOURCE_DIR}/stubs/fake_eth_hal.c
     ${CMAKE_CURRENT_SOURCE_DIR}/stubs/hal_stubs.c
     ${CMAKE_CURRENT_SOURCE_DIR}/stubs/app_stubs.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/stubs/comm_stubs.c
 )
 
 # stubs/ first: its shadow headers (core_cm7.h, arch/cc.h, freertos_interface.h,
@@ -99,6 +102,8 @@ target_include_directories(eth PUBLIC
     ${REPO_ROOT}/platform/Common/Inc
     ${REPO_ROOT}/platform/drivers
     ${REPO_ROOT}/platform/drivers/fdcan
+    ${REPO_ROOT}/platform/drivers/eth
+    ${REPO_ROOT}/platform/drivers/EthAbs
     ${REPO_ROOT}/platform/drivers/comm/CommManager
     ${REPO_ROOT}/platform/drivers/comm/CommHandle
     ${REPO_ROOT}/middleware/freertos

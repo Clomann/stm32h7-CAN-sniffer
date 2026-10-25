@@ -27,8 +27,6 @@ app/services/config/ConfigManager.h
 app/services/config/ConfigManagerTypes.h
 app/services/config/SettingsHandler.c
 app/services/config/SettingsHandler.h
-app/services/http/HttpAbs.c
-app/services/http/HttpAbs.h
 app/services/http/WebInterface.c
 app/services/http/WebInterface.h
 app/services/http/fs/fsdata_custom.c
@@ -133,6 +131,8 @@ platform/board/stm32h745/cm7/Src/stm32h7xx_hal_msp.c
 platform/board/stm32h745/cm7/Src/stm32h7xx_it.c
 platform/drivers/CanAbs/CanAbs.c
 platform/drivers/CanAbs/CanAbs.h
+platform/drivers/EthAbs/EthAbs.c
+platform/drivers/EthAbs/EthAbs.h
 platform/drivers/SpiAbs/SpiAbs.c
 platform/drivers/SpiAbs/SpiAbs.h
 platform/drivers/SpiAbs/SpiAbsHooks.c
@@ -144,6 +144,8 @@ platform/drivers/comm/CommManager/CommFactory.c
 platform/drivers/comm/CommManager/CommFactory.h
 platform/drivers/comm/CommManager/CommManager.c
 platform/drivers/comm/CommManager/CommManager.h
+platform/drivers/eth/eth.c
+platform/drivers/eth/eth.h
 platform/drivers/fdcan/fdcan.c
 platform/drivers/fdcan/fdcan.h
 platform/drivers/fdcan/fdcan_cfg.h
@@ -219,6 +221,7 @@ tests/eth/eth_frames.h
 tests/eth/stubs/app_stubs.c
 tests/eth/stubs/arch/cc.h
 tests/eth/stubs/build_manifest.h
+tests/eth/stubs/comm_stubs.c
 tests/eth/stubs/core_cm7.h
 tests/eth/stubs/fake_eth_hal.c
 tests/eth/stubs/freertos_interface.h
