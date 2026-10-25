@@ -1,19 +1,17 @@
 /*
- * Link-time replacements for everything outside the network stack that the
- * web code calls: WebInterface hooks, CanLogManager telemetry,
- * the IAP ingest pipeline, FatFS log access, the SD card adapter and the
- * ErrorRecorder. Calls are recorded in test_app_hooks; values are canned.
+ * Application side of EthAppPort.h for the harness: replaces
+ * app/cores/cm7/Src/EthAppPort.c. Calls are recorded in test_app_hooks;
+ * values are canned. Settings go to the real SettingsHandler.c, which is
+ * linked into the test, so the stubs below it (apply callback, FileHandler
+ * parsing helpers) stay here too.
  */
 #include <string.h>
 
-#include "fs_custom.h"
-#include "WebInterface.h"
+#include "EthAppPort.h"
 #include "SettingsHandler.h"
-#include "CanLogManager.h"
-#include "ErrorRecorder.h"
 #include "FileHandler.h"
-#include "MmcAdapter.h"
-#include "UpdateIngestPipeline.h"
+#include "http_cgi_ssi.h"
+#include "httpd_post.h"
 
 #include "test_app_hooks.h"
 
@@ -31,15 +29,15 @@ void test_app_hooks_reset(void)
     test_app_hooks.cluster_size    = 32U * 1024U;
 }
 
-/* ===== WebInterface hooks ===== */
+/* ===== Commands and firmware update (Core0Task0) ===== */
 
-void WebInterface_GetActionHook(uint8_t action)
+void EthAppPort_RequestAction(uint8_t action)
 {
     test_app_hooks.get_action_calls++;
     test_app_hooks.last_action = action;
 }
 
-void WebInterface_RequestFormattingHook(
+void EthAppPort_RequestFormatting(
     uint32_t cluster_size,
     uint32_t log_file_size,
     uint32_t log_file_count
@@ -51,17 +49,17 @@ void WebInterface_RequestFormattingHook(
     test_app_hooks.last_log_file_count = log_file_count;
 }
 
-void WebInterface_ResetFirmwareVerifyHook(void)
+void EthAppPort_ResetFirmwareVerify(void)
 {
     test_app_hooks.reset_fw_verify_calls++;
 }
 
-void WebInterface_RequestFirmwareVerifyHook(void)
+void EthAppPort_RequestFirmwareVerify(void)
 {
     test_app_hooks.request_fw_verify_calls++;
 }
 
-void WebInterface_GetFirmwareVerifyStatusHook(
+void EthAppPort_GetFirmwareVerifyStatus(
     uint8_t *state,
     uint32_t *processed,
     uint32_t *total
@@ -72,157 +70,180 @@ void WebInterface_GetFirmwareVerifyStatusHook(
     *total     = test_app_hooks.fw_verify_total;
 }
 
-uint8_t WebInterface_IsFirmwareVerifiedHook(void)
+uint8_t EthAppPort_IsFirmwareVerified(void)
 {
     return test_app_hooks.fw_verified;
 }
 
-uint8_t WebInterface_PrepareFirmwareUploadHook(void)
+uint8_t EthAppPort_PrepareFirmwareUpload(void)
 {
     test_app_hooks.prepare_fw_upload_calls++;
     return test_app_hooks.prepare_fw_upload_result;
 }
 
-void WebInterface_RequestFirmwareApplyHook(void)
+void EthAppPort_RequestFirmwareApply(void)
 {
     test_app_hooks.request_fw_apply_calls++;
 }
 
+/* ===== Settings: forwarded to the real SettingsHandler.c ===== */
+
+void EthAppPort_SetSettings(
+    int iIndex,
+    int iNumParams,
+    char *pcParam[],
+    char *pcValue[]
+)
+{
+    http_app_set_setting(iIndex, iNumParams, pcParam, pcValue);
+}
+
+int EthAppPort_GetSetting(int iIndex, char *pcInsert, int iInsertLen)
+{
+    return http_app_get_setting(iIndex, pcInsert, iInsertLen);
+}
+
+void EthAppPort_PostSetting(char *key, char *val)
+{
+    httpd_post_cb(key, val);
+}
+
+/* Called by SettingsHandler.c (Core0Task0.c in the firmware). */
 void SettingsHandler_ApplyRequestCallback(void)
 {
     test_app_hooks.settings_apply_calls++;
 }
 
-/* ===== CanLogManager telemetry ===== */
+/* ===== Telemetry ===== */
 
-uint8_t FsCustom_GetCanLogHeadIndex(uint32_t *index)
+uint8_t EthAppPort_GetCanLogHeadIndex(uint32_t *index)
 {
     *index = test_app_hooks.canlog_head_index;
     return 0U;
 }
 
-uint8_t FsCustom_GetCanLogTailIndex(uint32_t *index)
+uint8_t EthAppPort_GetCanLogTailIndex(uint32_t *index)
 {
     *index = test_app_hooks.canlog_tail_index;
     return 0U;
 }
 
-uint8_t FsCustom_GetCanLogCapacity(uint32_t *capacity)
+uint8_t EthAppPort_GetCanLogCapacity(uint32_t *capacity)
 {
     *capacity = test_app_hooks.canlog_capacity;
     return 0U;
 }
 
-uint8_t FsCustom_GetCanLogFrameCount(uint64_t *count)
+uint8_t EthAppPort_GetCanLogFrameCount(uint64_t *count)
 {
     *count = test_app_hooks.canlog_frame_count;
     return 0U;
 }
 
-uint8_t FsCustom_IsTracerRunning(uint8_t *running)
+uint8_t EthAppPort_IsTracerRunning(uint8_t *running)
 {
     *running = test_app_hooks.tracer_running;
     return 0U;
 }
 
-_Bool FsCustom_IsAnyFrameLostFlag(void)
+_Bool EthAppPort_IsAnyFrameLostFlag(void)
 {
     return 0;
 }
 
-uint8_t FsCustom_GetPreallocErrorFlag(uint8_t *flag)
+uint8_t EthAppPort_GetPreallocErrorFlag(uint8_t *flag)
 {
     *flag = 0U;
     return 0U;
 }
 
-uint8_t FsCustom_GetBusloadCan1(float *busload)
+uint8_t EthAppPort_GetBusloadCan1(float *busload)
 {
     *busload = 0.0f;
     return 0U;
 }
 
-uint8_t FsCustom_GetBusloadCan2(float *busload)
+uint8_t EthAppPort_GetBusloadCan2(float *busload)
 {
     *busload = 0.0f;
     return 0U;
 }
 
-uint8_t FsCustom_GetCanAbsRxHighWaterCan1(uint32_t *frames)
+uint8_t EthAppPort_GetCanAbsRxHighWaterCan1(uint32_t *frames)
 {
     *frames = 0U;
     return 0U;
 }
 
-uint8_t FsCustom_GetCanAbsRxHighWaterCan2(uint32_t *frames)
+uint8_t EthAppPort_GetCanAbsRxHighWaterCan2(uint32_t *frames)
 {
     *frames = 0U;
     return 0U;
 }
 
-uint8_t FsCustom_GetCanAbsRxCapacity(uint32_t *frames)
+uint8_t EthAppPort_GetCanAbsRxCapacity(uint32_t *frames)
 {
     *frames = 0U;
     return 0U;
 }
 
-uint8_t FsCustom_GetCanAbsHwRxFifoHighWaterCan1(uint32_t *frames)
+uint8_t EthAppPort_GetCanAbsHwRxFifoHighWaterCan1(uint32_t *frames)
 {
     *frames = 0U;
     return 0U;
 }
 
-uint8_t FsCustom_GetCanAbsHwRxFifoHighWaterCan2(uint32_t *frames)
+uint8_t EthAppPort_GetCanAbsHwRxFifoHighWaterCan2(uint32_t *frames)
 {
     *frames = 0U;
     return 0U;
 }
 
-uint8_t FsCustom_GetCanAbsHwRxFifoCapacity(uint32_t *frames)
+uint8_t EthAppPort_GetCanAbsHwRxFifoCapacity(uint32_t *frames)
 {
     *frames = 0U;
     return 0U;
 }
 
 uint8_t
-FsCustom_GetStaticTxReplayStatsCan1(FsCustomStaticTxReplayStatsType *stats)
+EthAppPort_GetStaticTxReplayStatsCan1(FsCustomStaticTxReplayStatsType *stats)
 {
     memset(stats, 0, sizeof(*stats));
     return 0U;
 }
 
 uint8_t
-FsCustom_GetStaticTxReplayStatsCan2(FsCustomStaticTxReplayStatsType *stats)
+EthAppPort_GetStaticTxReplayStatsCan2(FsCustomStaticTxReplayStatsType *stats)
 {
     memset(stats, 0, sizeof(*stats));
     return 0U;
 }
 
-uint8_t FsCustom_GetCanAbsFdcanHealthCan1(FsCustomFdcanHealthStatsType *stats)
+uint8_t EthAppPort_GetCanAbsFdcanHealthCan1(FsCustomFdcanHealthStatsType *stats)
 {
     memset(stats, 0, sizeof(*stats));
     return 0U;
 }
 
-uint8_t FsCustom_GetCanAbsFdcanHealthCan2(FsCustomFdcanHealthStatsType *stats)
+uint8_t EthAppPort_GetCanAbsFdcanHealthCan2(FsCustomFdcanHealthStatsType *stats)
 {
     memset(stats, 0, sizeof(*stats));
     return 0U;
 }
 
-uint8_t FsCustom_GetFdcanMsgPortHighWater(uint32_t *bytes)
+uint8_t EthAppPort_GetFdcanMsgPortHighWater(uint32_t *bytes)
 {
     *bytes = 0U;
     return 0U;
 }
 
-uint8_t FsCustom_GetFdcanMsgPortCapacity(uint32_t *bytes)
+uint8_t EthAppPort_GetFdcanMsgPortCapacity(uint32_t *bytes)
 {
     *bytes = 0U;
     return 0U;
 }
 
-uint8_t FsCustom_GetCanLogSdTimingMaxUs(
+uint8_t EthAppPort_GetCanLogSdTimingMaxUs(
     uint32_t *write_us,
     uint32_t *sync_us,
     uint32_t *store_block_us
@@ -235,38 +256,37 @@ uint8_t FsCustom_GetCanLogSdTimingMaxUs(
 }
 
 uint8_t
-FsCustom_GetCanLogBufferTelemetry(FsCustomCanLogBufferTelemetryType *telemetry)
+EthAppPort_GetCanLogBufferTelemetry(FsCustomCanLogBufferTelemetryType *telemetry
+)
 {
     memset(telemetry, 0, sizeof(*telemetry));
     return 0U;
 }
 
-uint32_t appCanLogGetLogFileSize(void)
+uint32_t EthAppPort_GetLogFileSize(void)
 {
     return test_app_hooks.log_file_size;
 }
 
-uint32_t appCanLogGetLogFileCount(void)
+uint32_t EthAppPort_GetLogFileCount(void)
 {
     return test_app_hooks.log_file_count;
 }
 
-uint32_t appCanLogGetClusterSize(void)
+uint32_t EthAppPort_GetClusterSize(void)
 {
     return test_app_hooks.cluster_size;
 }
 
-/* ===== ErrorRecorder ===== */
-
-uint8_t ErrorRecorder_GetSnapshot(ErrorRecorderSnapshotType *snapshot)
+uint8_t EthAppPort_GetErrorSnapshot(ErrorRecorderSnapshotType *snapshot)
 {
     memset(snapshot, 0, sizeof(*snapshot));
     return 0U;
 }
 
-/* ===== IAP ingest pipeline ===== */
+/* ===== Firmware ingest ===== */
 
-UpdateIngestPipelineStatusType UpdateIngestPipeline_Begin(
+UpdateIngestPipelineStatusType EthAppPort_FwIngestBegin(
     UpdateIngestPipelineContextType *context,
     uint32_t content_size
 )
@@ -279,7 +299,7 @@ UpdateIngestPipelineStatusType UpdateIngestPipeline_Begin(
     return UPDATE_INGEST_PIPELINE_E_OK;
 }
 
-UpdateIngestPipelineStatusType UpdateIngestPipeline_Push(
+UpdateIngestPipelineStatusType EthAppPort_FwIngestPush(
     UpdateIngestPipelineContextType *context,
     const uint8_t *data,
     size_t len
@@ -311,7 +331,7 @@ UpdateIngestPipelineStatusType UpdateIngestPipeline_Push(
 }
 
 UpdateIngestPipelineStatusType
-UpdateIngestPipeline_Finish(UpdateIngestPipelineContextType *context)
+EthAppPort_FwIngestFinish(UpdateIngestPipelineContextType *context)
 {
     test_app_hooks.ingest_finish_calls++;
     context->active = 0U;
@@ -319,41 +339,31 @@ UpdateIngestPipeline_Finish(UpdateIngestPipelineContextType *context)
 }
 
 UpdateIngestPipelineStatusType
-UpdateIngestPipeline_Abort(UpdateIngestPipelineContextType *context)
+EthAppPort_FwIngestAbort(UpdateIngestPipelineContextType *context)
 {
     test_app_hooks.ingest_abort_calls++;
     memset(context, 0, sizeof(*context));
     return UPDATE_INGEST_PIPELINE_E_OK;
 }
 
-/* ===== FatFS log access (FileHandler.c) — no SD card in the harness ===== */
+/* ===== Log file access: no SD card in the harness ===== */
 
-FRESULT FatFS_SD_OpenFileForRead(FatFsDeviceType *dev, const char *name)
+EthAppPortStatusType EthAppPort_LogFileOpen(const char *name, uint32_t *size)
 {
-    (void)dev;
     (void)name;
-    return FR_NO_FILE;
-}
-
-FRESULT FatFS_SD_GetFileSize(FatFsDeviceType *dev, uint32_t *size)
-{
-    (void)dev;
     *size = 0U;
-    return FR_NO_FILE;
+    return ETH_APP_PORT_NOT_OK;
 }
 
-FRESULT FatFS_SD_ReadFile(FatFsDeviceType *dev, char *data, uint32_t len)
+EthAppPortStatusType EthAppPort_LogFileRead(char *data, uint32_t len)
 {
-    (void)dev;
     (void)data;
     (void)len;
-    return FR_NO_FILE;
+    return ETH_APP_PORT_NOT_OK;
 }
 
-FRESULT FatFS_SD_CloseFile(FatFsDeviceType *dev)
+void EthAppPort_LogFileClose(void)
 {
-    (void)dev;
-    return FR_OK;
 }
 
 /* Settings parsing helpers from FileHandler.c. Not found by default; tests of
@@ -384,16 +394,16 @@ int FileHandler_ConvertToInteger(char *data, uint32_t *val, uint8_t base)
     return -1;
 }
 
-/* ===== SD card adapter ===== */
+/* ===== SD card ===== */
 
-uint8_t MMCAdapter_GetCardId(SdCidRegisterType *cid)
+EthAppPortStatusType EthAppPort_GetCardId(SdCidRegisterType *cid)
 {
     memset(cid, 0, sizeof(*cid));
-    return 1U;
+    return ETH_APP_PORT_NOT_OK;
 }
 
-uint8_t MMCAdapter_GetSectorCount(void *buff)
+EthAppPortStatusType EthAppPort_GetCardSectorCount(uint32_t *sector_count)
 {
-    (void)buff;
-    return 1U;
+    (void)sector_count;
+    return ETH_APP_PORT_NOT_OK;
 }

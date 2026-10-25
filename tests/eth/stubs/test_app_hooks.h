@@ -1,6 +1,6 @@
 /*
- * Spy/canned state of the application functions the web code calls into.
- * Implemented in app_stubs.c; reset per test.
+ * Spy/canned state behind EthAppPort.h, the calls the web code makes into the
+ * application. Implemented in app_stubs.c; reset per test.
  */
 #ifndef TEST_APP_HOOKS_H
 #define TEST_APP_HOOKS_H
@@ -8,12 +8,12 @@
 #include <stddef.h>
 #include <stdint.h>
 
-/* UpdateIngestPipeline_Push() keeps this many bytes for the tests. */
+/* EthAppPort_FwIngestPush() keeps this many bytes for the tests. */
 #define TEST_APP_INGEST_CAPTURE_LEN (64U * 1024U)
 
 typedef struct
 {
-    /* WebInterface_*Hook (Core0Task0.c in the firmware) */
+    /* Commands and firmware update (Core0Task0.c in the firmware) */
     uint32_t get_action_calls;
     uint8_t last_action;
     uint32_t request_formatting_calls;
@@ -31,7 +31,7 @@ typedef struct
     uint32_t fw_verify_total;
     uint32_t settings_apply_calls;
 
-    /* FsCustom_Get* / appCanLogGet* telemetry (CanLogManager.c) */
+    /* Telemetry (CanLogManager.c) */
     uint32_t canlog_head_index;
     uint32_t canlog_tail_index;
     uint32_t canlog_capacity;
@@ -41,7 +41,7 @@ typedef struct
     uint32_t log_file_count;
     uint32_t cluster_size;
 
-    /* UpdateIngestPipeline_* (IAP) */
+    /* Firmware ingest (UpdateIngestPipeline.c) */
     uint32_t ingest_begin_calls;
     uint32_t ingest_content_size;
     uint32_t ingest_push_calls;

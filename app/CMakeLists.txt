@@ -8,6 +8,7 @@ list(APPEND sources_SRCS
     ${CMAKE_CURRENT_SOURCE_DIR}/cores/cm7/Src/CanSendTask.c
     ${CMAKE_CURRENT_SOURCE_DIR}/cores/cm7/Src/CanCtrl.c
     ${CMAKE_CURRENT_SOURCE_DIR}/cores/cm7/Src/SpiTask.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/cores/cm7/Src/EthAppPort.c
 )
 endif()
 
