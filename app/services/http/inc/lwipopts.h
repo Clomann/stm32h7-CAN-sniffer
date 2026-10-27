@@ -137,7 +137,10 @@ extern uint8_t __lwip_heap_end[];
 #define LWIP_HTTPD_CUSTOM_FILES      1 /* enable custom GET handlers */
 #define LWIP_HTTPD_DYNAMIC_FILE_READ 1
 #define LWIP_HTTPD_DYNAMIC_HEADERS   1
-#define LWIP_HTTPD_FILE_STATE        0
+/* Custom files may wait for the application (fs_canread_custom,
+ * fs_read_async_custom): deferred routes and the log download. */
+#define LWIP_HTTPD_FS_ASYNC_READ 1
+#define LWIP_HTTPD_FILE_STATE    0
 
 #define LWIP_HTTPD_SSI_INCLUDE_TAG 1
 

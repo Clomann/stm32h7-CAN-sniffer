@@ -4,7 +4,11 @@
  * (httpd, CGI/SSI, fs_custom*, httpd_post, WebInterface) into the rest of the
  * firmware goes through these functions. The web code must not call app
  * modules directly. The application side (app/cores/cm7/Src/EthAppPort.c)
- * implements them. */
+ * implements them.
+ *
+ * Requests (EthAppPort_Request*) only queue work. The application completes
+ * them later from EthAppPort_Process() by calling the matching *Done
+ * function, which the web side implements; never from inside the request. */
 
 #include <stddef.h>
 #include <stdint.h>
@@ -53,8 +57,12 @@ void EthAppPort_GetFirmwareVerifyStatus(
     uint32_t *total
 );
 uint8_t EthAppPort_IsFirmwareVerified(void);
-uint8_t EthAppPort_PrepareFirmwareUpload(void);
 void EthAppPort_RequestFirmwareApply(void);
+
+/* Erases the upload slot; completes with EthAppPort_PrepareFirmwareUploadDone
+ * (prepared: 1 = slot erased, 0 = failed). */
+void EthAppPort_RequestPrepareFirmwareUpload(void);
+void EthAppPort_PrepareFirmwareUploadDone(uint8_t prepared);
 
 /* The context lives per POST connection in httpd_post.c. */
 UpdateIngestPipelineStatusType EthAppPort_FwIngestBegin(
@@ -117,7 +125,17 @@ EthAppPortStatusType EthAppPort_GetCardId(SdCidRegisterType *cid);
 EthAppPortStatusType EthAppPort_GetCardSectorCount(uint32_t *sector_count);
 
 /* One log file open at a time (the CAN.LOG download). Open reports the file
- * size; it leaves the file closed on error. */
+ * size; it leaves the file closed on error. A read fills data with the next
+ * len bytes and completes with EthAppPort_LogFileReadDone; data must stay
+ * valid until then. Close
+ * cancels a read that has not run yet. */
 EthAppPortStatusType EthAppPort_LogFileOpen(const char *name, uint32_t *size);
-EthAppPortStatusType EthAppPort_LogFileRead(char *data, uint32_t len);
+void EthAppPort_RequestLogFileRead(char *data, uint32_t len);
+void EthAppPort_LogFileReadDone(EthAppPortStatusType status);
 void EthAppPort_LogFileClose(void);
+
+/* --- Application side ---------------------------------------------------- */
+
+/* Runs queued requests. Called by the task that owns the application side
+ * (Core0Task0, after EthAbs_Poll()). */
+void EthAppPort_Process(void);

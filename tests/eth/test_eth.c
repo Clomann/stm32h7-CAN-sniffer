@@ -154,6 +154,10 @@ void test_iap_prepare_erases_the_slot_when_the_logger_is_stopped(void);
 void test_iap_apply_is_refused_for_an_unverified_image(void);
 void test_iap_apply_requests_a_reboot_for_a_verified_image(void);
 
+/* 14: asynchronous completion */
+void test_iap_prepare_waits_for_a_late_reply_and_others_are_served(void);
+void test_log_download_closed_by_the_client_cancels_the_pending_read(void);
+
 /* ===== runner: one process per test ===== */
 
 static void run_isolated(UnityTestFunction func, const char *name, int line)
@@ -240,6 +244,9 @@ int main(void)
     RUN_ISOLATED(test_iap_prepare_erases_the_slot_when_the_logger_is_stopped);
     RUN_ISOLATED(test_iap_apply_is_refused_for_an_unverified_image);
     RUN_ISOLATED(test_iap_apply_requests_a_reboot_for_a_verified_image);
+    RUN_ISOLATED(test_iap_prepare_waits_for_a_late_reply_and_others_are_served);
+    RUN_ISOLATED(test_log_download_closed_by_the_client_cancels_the_pending_read
+    );
 
     return UNITY_END();
 }
@@ -1496,4 +1503,76 @@ void test_iap_apply_requests_a_reboot_for_a_verified_image(void)
         http_body(&conn, &body_len)
     );
     TEST_ASSERT_EQUAL_UINT32(1U, test_app_hooks.request_fw_apply_calls);
+}
+
+/* ===== 14: asynchronous completion ===== */
+
+/* The flash erase behind /iap/prepare takes seconds. The request goes to the
+ * application at open; the connection waits without a byte sent, httpd does
+ * not time it out, other connections are served meanwhile, and the page is
+ * rendered when the reply arrives. */
+void test_iap_prepare_waits_for_a_late_reply_and_others_are_served(void)
+{
+    static TcpPeerType prepare;
+    static TcpPeerType status;
+    static const char req[] =
+        "GET /iap/prepare HTTP/1.1\r\nHost: can-sniffer.local\r\n\r\n";
+    size_t body_len;
+
+    test_app_hooks.tracer_running = 0U;
+
+    bring_up_for_tcp();
+    tcp_peer_pause_app(true);
+    TEST_ASSERT_TRUE(tcp_peer_connect(&prepare, 50400U));
+    TEST_ASSERT_TRUE(tcp_peer_send(&prepare, req, sizeof(req) - 1U));
+    tcp_peer_run(20000U);
+
+    TEST_ASSERT_EQUAL(TCP_PEER_ESTABLISHED, prepare.state);
+    TEST_ASSERT_FALSE(prepare.fin_received);
+    TEST_ASSERT_EQUAL_size_t(0U, prepare.rx_len);
+    TEST_ASSERT_EQUAL_UINT32(0U, test_app_hooks.prepare_fw_upload_calls);
+
+    http_get(&status, 50401U, "/logger/status");
+    TEST_ASSERT_EQUAL_UINT(200U, http_status(&status));
+
+    tcp_peer_pause_app(false);
+    TEST_ASSERT_TRUE(tcp_peer_wait_fin(&prepare));
+    TEST_ASSERT_TRUE(tcp_peer_close(&prepare));
+
+    TEST_ASSERT_EQUAL_UINT32(1U, test_app_hooks.prepare_fw_upload_calls);
+    TEST_ASSERT_EQUAL_UINT(200U, http_status(&prepare));
+    TEST_ASSERT_EQUAL_STRING(
+        "{\"ok\":true,\"reason\":\"slot_erased\"}",
+        http_body(&prepare, &body_len)
+    );
+}
+
+/* The client gives up while a read request is still with the application:
+ * closing the file cancels it, so no read runs on a closed file and the
+ * late reply never reaches the freed connection. */
+void test_log_download_closed_by_the_client_cancels_the_pending_read(void)
+{
+    static TcpPeerType conn;
+    static uint8_t log_file[LOG_FILE_LEN];
+    static const char req[] =
+        "GET /logs/CAN.LOG3 HTTP/1.1\r\nHost: can-sniffer.local\r\n\r\n";
+
+    fill_log_file(log_file, sizeof(log_file));
+    test_app_hooks.log_file_data = log_file;
+    test_app_hooks.log_file_len  = sizeof(log_file);
+
+    bring_up_for_tcp();
+    tcp_peer_pause_app(true);
+    TEST_ASSERT_TRUE(tcp_peer_connect(&conn, 50410U));
+    TEST_ASSERT_TRUE(tcp_peer_send(&conn, req, sizeof(req) - 1U));
+    tcp_peer_run(100U);
+    TEST_ASSERT_EQUAL_UINT32(1U, test_app_hooks.log_file_open_calls);
+    TEST_ASSERT_EQUAL_UINT32(0U, test_app_hooks.log_file_read_calls);
+
+    TEST_ASSERT_TRUE(tcp_peer_close(&conn));
+    tcp_peer_pause_app(false);
+    tcp_peer_run(100U);
+
+    TEST_ASSERT_EQUAL_UINT32(0U, test_app_hooks.log_file_read_calls);
+    TEST_ASSERT_EQUAL_UINT32(1U, test_app_hooks.log_file_close_calls);
 }
