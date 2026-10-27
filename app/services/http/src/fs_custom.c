@@ -45,7 +45,6 @@ static char StatusData[CANLOG_MAX_STATUS_SIZE];
 static char DebugData[JSON_RESPONSE_HEADER_SIZE + CANLOG_MAX_DEBUG_SIZE];
 static char ConfigData[CANLOG_MAX_CONFIG_SIZE];
 static char IapStatusData[IAP_STATUS_MAX_SIZE];
-static char IapPrepareResultData[96U];
 static char IapApplyResultData[96U];
 
 static int FsCustom_OpenPostRedirect(struct fs_file *file, const char *name)
@@ -140,12 +139,7 @@ static const FsCustomRouteType FsCustomRoutes[] = {
         StatusData,
         0U
     ),
-    FS_CUSTOM_RENDER_ROUTE(
-        IAP_PREPARE_PATH,
-        FsCustomIap_RenderPrepare,
-        IapPrepareResultData,
-        0U
-    ),
+    FS_CUSTOM_ROUTE(IAP_PREPARE_PATH, FsCustomIap_OpenPrepare),
     FS_CUSTOM_RENDER_ROUTE(
         IAP_APPLY_PATH,
         FsCustomIap_RenderApply,
@@ -207,13 +201,49 @@ int fs_open_custom(struct fs_file *file, const char *name)
     return 0; // Fallback to default file system
 }
 
-int fs_read_custom(struct fs_file *file, char *buffer, int count)
+/* Asynchronous routes (deferred /iap/prepare, CAN.LOG download) own
+ * file->pextension; everything else is ready at once and has no more data
+ * than fs_open_custom() set up. */
+u8_t fs_canread_custom(struct fs_file *file)
 {
-    return FsCustomLogs_Read(file, buffer, count);
+    if (FsCustomIap_OwnsFile(file))
+    {
+        return FsCustomIap_CanRead(file);
+    }
+    return 1U;
+}
+
+u8_t fs_wait_read_custom(
+    struct fs_file *file,
+    fs_wait_cb callback_fn,
+    void *callback_arg
+)
+{
+    if (FsCustomIap_OwnsFile(file))
+    {
+        return FsCustomIap_WaitRead(file, callback_fn, callback_arg);
+    }
+    return 0U;
+}
+
+int fs_read_async_custom(
+    struct fs_file *file,
+    char *buffer,
+    int count,
+    fs_wait_cb callback_fn,
+    void *callback_arg
+)
+{
+    if (FsCustomIap_OwnsFile(file))
+    {
+        return FsCustomIap_Read(file, buffer, count);
+    }
+    return FsCustomLogs_Read(file, buffer, count, callback_fn, callback_arg);
 }
 
 void fs_close_custom(struct fs_file *file)
 {
+    FsCustomIap_Close(file);
     FsCustomLogs_Close(file);
 }
 

@@ -17,6 +17,7 @@
 
 #include "FileHandler.h"
 #include "EthAbs.h"
+#include "EthAppPort.h"
 #include "SettingsHandler.h"
 #include "CanAbs.h"
 #include "fdcan.h"
@@ -585,6 +586,7 @@ static void Core0Task0Main(void *parameters)
         uint8_t canConfigChanged = 0U;
 
         EthAbs_Poll();
+        EthAppPort_Process();
         if (AppCtrlData.canTracerActionPending)
         {
             if (AppCtrlData.canTracerActionDelayPolls > 0U)

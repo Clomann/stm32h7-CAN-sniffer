@@ -145,5 +145,17 @@ _Bool FsCustom_IsAnyFrameLostFlag(void);
  * declare them in lwip/apps/fs.h, hence the prototypes here. */
 struct fs_file;
 int fs_open_custom(struct fs_file *file, const char *name);
-int fs_read_custom(struct fs_file *file, char *buffer, int count);
+uint8_t fs_canread_custom(struct fs_file *file);
+uint8_t fs_wait_read_custom(
+    struct fs_file *file,
+    void (*callback_fn)(void *arg),
+    void *callback_arg
+);
+int fs_read_async_custom(
+    struct fs_file *file,
+    char *buffer,
+    int count,
+    void (*callback_fn)(void *arg),
+    void *callback_arg
+);
 void fs_close_custom(struct fs_file *file);

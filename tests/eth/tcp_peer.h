@@ -7,8 +7,9 @@
  * within the window the device advertises.
  *
  * Time only moves inside tcp_peer_run(), which advances the fake tick, calls
- * EthAbs_Poll() and hands every frame the device sends to the matching
- * connection. ARP requests for the peer's address are answered there too.
+ * EthAbs_Poll() and EthAppPort_Process() (as Core0Task0's loop does) and
+ * hands every frame the device sends to the matching connection. ARP requests
+ * for the peer's address are answered there too.
  */
 #ifndef TCP_PEER_H
 #define TCP_PEER_H
@@ -77,5 +78,9 @@ bool tcp_peer_wait_fin(TcpPeerType *conn);
 
 /* Sends FIN and runs until the device ACKs it. */
 bool tcp_peer_close(TcpPeerType *conn);
+
+/* While paused, tcp_peer_run() skips EthAppPort_Process(): requests the web
+ * side sent to the application stay unanswered. */
+void tcp_peer_pause_app(bool paused);
 
 #endif /* TCP_PEER_H */

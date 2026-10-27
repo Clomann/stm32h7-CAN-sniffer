@@ -10,10 +10,13 @@
 #include "fs_custom.h"
 #include "fs_custom_internal.h"
 #include "EthAppPort.h"
+#include "memory_sections.h"
 
 #if LWIP_HTTPD_CUSTOM_FILES
 
 #define CANLOG_MAX_PATH_LENGTH 64U
+/* httpd reads at most HTTPD_MAX_WRITE_LEN (2 * TCP_MSS) per call. */
+#define CANLOG_READ_CHUNK_SIZE (2U * 1460U)
 
 #define CANLOG_META_DATA_STRING                                                \
     "{\"head\":%lu,\"tail\":%lu,\"capacity\":%lu,\"latest\":\"CAN.LOG%lu\","   \
@@ -30,19 +33,37 @@ typedef struct
     uint32_t byteCount;
     uint32_t fileSize;
     char name[CANLOG_MAX_PATH_LENGTH];
+
+    /* Asynchronous read: the app fills chunk, EthAppPort_LogFileReadDone()
+     * resumes httpd through callback_fn. */
+    uint8_t readPending;
+    uint8_t readDone;
+    uint8_t readFailed;
+    uint32_t chunkLen;
+    uint32_t chunkPos;
+    void (*callback_fn)(void *arg);
+    void *callback_arg;
 } CustomHandlerState;
 
 static CustomHandlerState reqState;
+
+/* RAM_D2 is full; the read chunk is CPU-only (the SD driver copies into it),
+ * so it lives in DTCM. Not zero-initialised (NOLOAD), needs no init. */
+static char LogReadChunk[CANLOG_READ_CHUNK_SIZE] RAM_DTC_SECTION;
 
 /* accept only files inside /logs/ and beginning with CAN.LOG ---- */
 int FsCustomLogs_OpenFile(struct fs_file *file, const char *name)
 {
     uint32_t FileSize = 0U;
 
-    reqState.index     = 0;
-    reqState.stage     = 0;
-    reqState.callcount = 0;
-    reqState.byteCount = 0;
+    reqState.index       = 0;
+    reqState.stage       = 0;
+    reqState.callcount   = 0;
+    reqState.byteCount   = 0;
+    reqState.readPending = 0U;
+    reqState.readDone    = 0U;
+    reqState.readFailed  = 0U;
+    reqState.callback_fn = NULL;
 
     strncpy((char *)reqState.name, name, sizeof(reqState.name) - 1);
     reqState.name[sizeof(reqState.name) - 1] = '\0';
@@ -145,7 +166,31 @@ bool FsCustomLogs_RenderConfig(
     return true;
 }
 
-int FsCustomLogs_Read(struct fs_file *file, char *buffer, int count)
+void EthAppPort_LogFileReadDone(EthAppPortStatusType status)
+{
+    if (0U == reqState.readPending)
+    {
+        return; /* the download was closed meanwhile */
+    }
+
+    reqState.readPending = 0U;
+    reqState.readDone    = 1U;
+    reqState.readFailed  = (ETH_APP_PORT_OK != status) ? 1U : 0U;
+    reqState.chunkPos    = 0U;
+
+    if (NULL != reqState.callback_fn)
+    {
+        reqState.callback_fn(reqState.callback_arg);
+    }
+}
+
+int FsCustomLogs_Read(
+    struct fs_file *file,
+    char *buffer,
+    int count,
+    void (*callback_fn)(void *arg),
+    void *callback_arg
+)
 {
     uint32_t len              = 0U;
     CustomHandlerState *state = (CustomHandlerState *)file->pextension;
@@ -154,6 +199,38 @@ int FsCustomLogs_Read(struct fs_file *file, char *buffer, int count)
     if (state == NULL)
     {
         return FS_READ_EOF;
+    }
+
+    if (0U != state->readPending)
+    {
+        state->callback_fn  = callback_fn;
+        state->callback_arg = callback_arg;
+        return FS_READ_DELAYED;
+    }
+
+    if (0U != state->readDone)
+    {
+        if (0U != state->readFailed)
+        {
+            return FS_READ_EOF;
+        }
+
+        len = state->chunkLen - state->chunkPos;
+        if ((count > 0) && (len > (uint32_t)count))
+        {
+            len = (uint32_t)count;
+        }
+        memcpy(buffer, &LogReadChunk[state->chunkPos], len);
+        state->chunkPos += len;
+        if (state->chunkPos >= state->chunkLen)
+        {
+            state->readDone = 0U;
+        }
+
+        state->callcount++;
+        state->byteCount += len;
+
+        return (int)len; // triggers send
     }
 
     ByteCount = state->byteCount;
@@ -169,24 +246,24 @@ int FsCustomLogs_Read(struct fs_file *file, char *buffer, int count)
     {
         return FS_READ_EOF;
     }
-    else if (state->fileSize - ByteCount > (uint32_t)count)
+
+    len = state->fileSize - ByteCount;
+    if (len > (uint32_t)count)
     {
         len = (uint32_t)count;
     }
-    else
+    if (len > sizeof(LogReadChunk))
     {
-        len = state->fileSize - ByteCount;
+        len = sizeof(LogReadChunk);
     }
 
-    if (ETH_APP_PORT_OK != EthAppPort_LogFileRead(buffer, len))
-    {
-        return FS_READ_EOF;
-    }
+    state->chunkLen     = len;
+    state->readPending  = 1U;
+    state->callback_fn  = callback_fn;
+    state->callback_arg = callback_arg;
+    EthAppPort_RequestLogFileRead(LogReadChunk, len);
 
-    state->callcount++;
-    state->byteCount += len;
-
-    return (int)len; // triggers send
+    return FS_READ_DELAYED;
 }
 
 void FsCustomLogs_Close(struct fs_file *file)
@@ -200,6 +277,8 @@ void FsCustomLogs_Close(struct fs_file *file)
         return;
     }
 
+    reqState.readPending = 0U;
+    reqState.callback_fn = NULL;
     EthAppPort_LogFileClose();
     file->pextension = NULL; // optional cleanup
 }

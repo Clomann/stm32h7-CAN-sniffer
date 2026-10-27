@@ -4,6 +4,7 @@
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>
+#include <string.h>
 
 #include "fs_custom.h"
 #include "fs_custom_internal.h"
@@ -192,16 +193,67 @@ bool FsCustomIap_RenderStatus(
     return true;
 }
 
-bool FsCustomIap_RenderPrepare(
-    char *buffer,
-    size_t buffer_size,
-    size_t *payload_size
-)
+/* /iap/prepare is a deferred route: the erase runs in the application,
+ * the connection waits until EthAppPort_PrepareFirmwareUploadDone(). One
+ * request at a time; a second one meanwhile gets "busy". */
+typedef struct
+{
+    struct fs_file *file; /* NULL: no request in progress */
+    uint8_t ready;
+    void (*callback_fn)(void *arg);
+    void *callback_arg;
+    char result[96U];
+} IapPrepareStateType;
+
+static IapPrepareStateType IapPrepare;
+
+static const char IapPrepareBusy[] = "{\"ok\":false,\"reason\":\"busy\"}";
+
+static void FsCustomIap_FinishPrepare(const char *ok_text, const char *reason)
+{
+    int n = snprintf(
+        IapPrepare.result,
+        sizeof(IapPrepare.result),
+        IAP_PREPARE_RESULT_STRING,
+        ok_text,
+        reason
+    );
+
+    IapPrepare.file->len = (n > 0) ? n : 0;
+    IapPrepare.ready     = 1u;
+
+    if (NULL != IapPrepare.callback_fn)
+    {
+        IapPrepare.callback_fn(IapPrepare.callback_arg);
+    }
+}
+
+int FsCustomIap_OpenPrepare(struct fs_file *file, const char *name)
 {
     uint8_t is_logger_active = 1u;
-    const char *reason       = "internal_error";
-    const char *ok_text      = "false";
-    int n                    = 0;
+
+    (void)name;
+
+    if (NULL != IapPrepare.file)
+    {
+        file->data  = IapPrepareBusy;
+        file->len   = (int)(sizeof(IapPrepareBusy) - 1U);
+        file->index = 0;
+        return 1;
+    }
+
+    IapPrepare.file         = file;
+    IapPrepare.ready        = 0u;
+    IapPrepare.callback_fn  = NULL;
+    IapPrepare.callback_arg = NULL;
+
+    /* No data yet: httpd reads through fs_read_async_custom(). The length
+     * is a placeholder until the result is rendered (index == len means
+     * EOF to lwIP's fs.c). */
+    file->data       = NULL;
+    file->len        = (int)sizeof(IapPrepare.result);
+    file->index      = 0;
+    file->pextension = &IapPrepare;
 
     if (0 != EthAppPort_IsTracerRunning(&is_logger_active))
     {
@@ -210,37 +262,84 @@ bool FsCustomIap_RenderPrepare(
 
     if (0u != is_logger_active)
     {
-        reason = "logger_running";
+        FsCustomIap_FinishPrepare("false", "logger_running");
     }
     else
     {
         HttpdPost_ResetIapUploadSession();
-
-        if (0u == EthAppPort_PrepareFirmwareUpload())
-        {
-            reason = "prepare_failed";
-        }
-        else
-        {
-            ok_text = "true";
-            reason  = "slot_erased";
-        }
+        EthAppPort_RequestPrepareFirmwareUpload();
     }
 
-    n = snprintf(
-        buffer,
-        buffer_size,
-        IAP_PREPARE_RESULT_STRING,
-        ok_text,
-        reason
-    );
-    if (n < 0 || (size_t)n >= buffer_size)
+    return 1;
+}
+
+void EthAppPort_PrepareFirmwareUploadDone(uint8_t prepared)
+{
+    if (NULL == IapPrepare.file)
     {
-        return false;
+        return; /* the connection closed while the slot was erased */
     }
 
-    *payload_size = (size_t)n;
-    return true;
+    if (0u == prepared)
+    {
+        FsCustomIap_FinishPrepare("false", "prepare_failed");
+    }
+    else
+    {
+        FsCustomIap_FinishPrepare("true", "slot_erased");
+    }
+}
+
+bool FsCustomIap_OwnsFile(const struct fs_file *file)
+{
+    return (NULL != IapPrepare.file) && (file == IapPrepare.file);
+}
+
+uint8_t FsCustomIap_CanRead(struct fs_file *file)
+{
+    (void)file;
+    return IapPrepare.ready;
+}
+
+uint8_t FsCustomIap_WaitRead(
+    struct fs_file *file,
+    void (*callback_fn)(void *arg),
+    void *callback_arg
+)
+{
+    (void)file;
+    IapPrepare.callback_fn  = callback_fn;
+    IapPrepare.callback_arg = callback_arg;
+    return 1u;
+}
+
+int FsCustomIap_Read(struct fs_file *file, char *buffer, int count)
+{
+    int n = file->len - file->index;
+
+    if (0u == IapPrepare.ready)
+    {
+        return FS_READ_DELAYED;
+    }
+
+    if (n > count)
+    {
+        n = count;
+    }
+
+    memcpy(buffer, &IapPrepare.result[file->index], (size_t)n);
+    file->index += n;
+    return n;
+}
+
+void FsCustomIap_Close(struct fs_file *file)
+{
+    if (FsCustomIap_OwnsFile(file))
+    {
+        IapPrepare.file        = NULL;
+        IapPrepare.callback_fn = NULL;
+        file->pextension       = NULL;
+    }
 }
 
 bool FsCustomIap_RenderApply(

@@ -3,6 +3,7 @@
 
 #include "EthAppPort.h"
 
+#include <stdbool.h>
 #include <string.h>
 
 #include "CanLogManager.h"
@@ -14,6 +15,15 @@
 #include "httpd_post.h"
 
 static FatFsDeviceType LogReadFileDevice;
+
+/* Requests queued by the web side, run by EthAppPort_Process(). */
+static struct
+{
+    bool prepare_upload;
+    bool log_read;
+    char *log_read_data;
+    uint32_t log_read_len;
+} Pending;
 
 /* --- Commands ----------------------------------------------------------- */
 
@@ -83,9 +93,9 @@ uint8_t EthAppPort_IsFirmwareVerified(void)
     return WebInterface_IsFirmwareVerifiedHook();
 }
 
-uint8_t EthAppPort_PrepareFirmwareUpload(void)
+void EthAppPort_RequestPrepareFirmwareUpload(void)
 {
-    return WebInterface_PrepareFirmwareUploadHook();
+    Pending.prepare_upload = true;
 }
 
 void EthAppPort_RequestFirmwareApply(void)
@@ -309,17 +319,45 @@ EthAppPortStatusType EthAppPort_LogFileOpen(const char *name, uint32_t *size)
     return ETH_APP_PORT_OK;
 }
 
-EthAppPortStatusType EthAppPort_LogFileRead(char *data, uint32_t len)
+void EthAppPort_RequestLogFileRead(char *data, uint32_t len)
 {
-    if (FR_OK != FatFS_SD_ReadFile(&LogReadFileDevice, data, len))
-    {
-        return ETH_APP_PORT_NOT_OK;
-    }
-
-    return ETH_APP_PORT_OK;
+    Pending.log_read_data = data;
+    Pending.log_read_len  = len;
+    Pending.log_read      = true;
 }
 
 void EthAppPort_LogFileClose(void)
 {
+    Pending.log_read = false;
     (void)FatFS_SD_CloseFile(&LogReadFileDevice);
+}
+
+/* --- Application side ---------------------------------------------------- */
+
+void EthAppPort_Process(void)
+{
+    if (Pending.prepare_upload)
+    {
+        Pending.prepare_upload = false;
+        EthAppPort_PrepareFirmwareUploadDone(
+            WebInterface_PrepareFirmwareUploadHook()
+        );
+    }
+
+    if (Pending.log_read)
+    {
+        EthAppPortStatusType status = ETH_APP_PORT_OK;
+
+        Pending.log_read = false;
+        if (FR_OK
+            != FatFS_SD_ReadFile(
+                &LogReadFileDevice,
+                Pending.log_read_data,
+                Pending.log_read_len
+            ))
+        {
+            status = ETH_APP_PORT_NOT_OK;
+        }
+        EthAppPort_LogFileReadDone(status);
+    }
 }

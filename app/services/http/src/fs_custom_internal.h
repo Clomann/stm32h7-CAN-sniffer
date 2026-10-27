@@ -5,6 +5,7 @@
 
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdint.h>
 
 #define JSON_RESPONSE_HEADER                                                   \
     "HTTP/1.1 200 OK\r\n"                                                      \
@@ -47,11 +48,18 @@ bool FsCustomIap_RenderStatus(
     size_t buffer_size,
     size_t *payload_size
 );
-bool FsCustomIap_RenderPrepare(
-    char *buffer,
-    size_t buffer_size,
-    size_t *payload_size
+/* Deferred route: the request goes to the app at open, the page renders
+ * when EthAppPort_PrepareFirmwareUploadDone() arrives. */
+int FsCustomIap_OpenPrepare(struct fs_file *file, const char *name);
+bool FsCustomIap_OwnsFile(const struct fs_file *file);
+uint8_t FsCustomIap_CanRead(struct fs_file *file);
+uint8_t FsCustomIap_WaitRead(
+    struct fs_file *file,
+    void (*callback_fn)(void *arg),
+    void *callback_arg
 );
+int FsCustomIap_Read(struct fs_file *file, char *buffer, int count);
+void FsCustomIap_Close(struct fs_file *file);
 bool FsCustomIap_RenderApply(
     char *buffer,
     size_t buffer_size,
@@ -77,7 +85,14 @@ bool FsCustomLogger_RenderErrors(
 
 /* fs_custom_logs.c: /logs/... (CAN.LOG downloads keep state across reads) */
 int FsCustomLogs_OpenFile(struct fs_file *file, const char *name);
-int FsCustomLogs_Read(struct fs_file *file, char *buffer, int count);
+/* Returns FS_READ_DELAYED while the app reads; callback_fn resumes httpd. */
+int FsCustomLogs_Read(
+    struct fs_file *file,
+    char *buffer,
+    int count,
+    void (*callback_fn)(void *arg),
+    void *callback_arg
+);
 void FsCustomLogs_Close(struct fs_file *file);
 bool FsCustomLogs_RenderMeta(
     char *buffer,

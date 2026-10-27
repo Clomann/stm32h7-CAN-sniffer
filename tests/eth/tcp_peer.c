@@ -3,6 +3,7 @@
 #include "unity.h"
 
 #include "EthAbs.h"
+#include "EthAppPort.h"
 
 #include "eth_frames.h"
 #include "tcp_peer.h"
@@ -24,6 +25,8 @@ static struct
     uint32_t conn_count;
     uint32_t opens;
 } Peer;
+
+static bool AppPaused;
 
 /* Sequence number comparison modulo 2^32. */
 static bool seq_after(uint32_t a, uint32_t b)
@@ -242,8 +245,17 @@ void tcp_peer_run(uint32_t ms)
     {
         test_eth_tick_advance(TCP_PEER_STEP_MS);
         EthAbs_Poll();
+        if (!AppPaused)
+        {
+            EthAppPort_Process();
+        }
         serve_tx();
     }
+}
+
+void tcp_peer_pause_app(bool paused)
+{
+    AppPaused = paused;
 }
 
 void tcp_peer_syn(TcpPeerType *conn, uint16_t port)
