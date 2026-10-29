@@ -133,6 +133,7 @@ void test_HTTP_GET_logger_status_returns_json_from_app_getters(void);
 
 /* 9: CGI and settings */
 void test_CGI_GET_action_start_calls_the_action_hook(void);
+void test_CGI_GET_action_format_calls_the_formatting_hook(void);
 void test_settings_POST_changes_app_settings_and_redirects(void);
 
 /* 10: firmware POST */
@@ -232,6 +233,7 @@ int main(void)
     RUN_ISOLATED(test_HTTP_GET_index_returns_the_page_from_fsdata);
     RUN_ISOLATED(test_HTTP_GET_logger_status_returns_json_from_app_getters);
     RUN_ISOLATED(test_CGI_GET_action_start_calls_the_action_hook);
+    RUN_ISOLATED(test_CGI_GET_action_format_calls_the_formatting_hook);
     RUN_ISOLATED(test_settings_POST_changes_app_settings_and_redirects);
     RUN_ISOLATED(test_firmware_POST_hands_all_bytes_to_ingest_in_order);
     RUN_ISOLATED(test_connection_beyond_the_httpd_limit_is_reset);
@@ -1156,6 +1158,28 @@ void test_CGI_GET_action_start_calls_the_action_hook(void)
     TEST_ASSERT_EQUAL_UINT32(1U, test_app_hooks.get_action_calls);
     TEST_ASSERT_EQUAL_UINT8(1U, test_app_hooks.last_action);
     /* The CGI answers with can.shtml. */
+    TEST_ASSERT_EQUAL_UINT(200U, http_status(&conn));
+}
+
+void test_CGI_GET_action_format_calls_the_formatting_hook(void)
+{
+    static TcpPeerType conn;
+
+    bring_up_for_tcp();
+    http_get(
+        &conn,
+        50012U,
+        "/cancontrol.cgi?action=Format&cluster_kb=64&file_size_mb=8"
+        "&file_count=3"
+    );
+
+    TEST_ASSERT_EQUAL_UINT32(1U, test_app_hooks.request_formatting_calls);
+    TEST_ASSERT_EQUAL_UINT32(64U * 1024U, test_app_hooks.last_cluster_size);
+    TEST_ASSERT_EQUAL_UINT32(
+        8U * 1024U * 1024U,
+        test_app_hooks.last_log_file_size
+    );
+    TEST_ASSERT_EQUAL_UINT32(3U, test_app_hooks.last_log_file_count);
     TEST_ASSERT_EQUAL_UINT(200U, http_status(&conn));
 }
 
