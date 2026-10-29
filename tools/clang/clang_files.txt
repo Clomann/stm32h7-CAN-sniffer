@@ -137,6 +137,8 @@ platform/drivers/SpiAbs/SpiAbs.c
 platform/drivers/SpiAbs/SpiAbs.h
 platform/drivers/SpiAbs/SpiAbsHooks.c
 platform/drivers/buffers.h
+platform/drivers/comm/Channel/Channel.c
+platform/drivers/comm/Channel/Channel.h
 platform/drivers/comm/CommHandle/CommHandle.h
 platform/drivers/comm/CommHandle/CommMessages.h
 platform/drivers/comm/CommHandle/CommTypes.h
@@ -214,6 +216,7 @@ tests/bootloader/stm32h7xx_hal_flash_ex.h
 tests/bootloader/stm32h7xx_hal_rcc_ex.h
 tests/bootloader/test_bootloader.c
 tests/buffer/test_buffer.c
+tests/channel/test_channel.c
 tests/common/flash_sim/TestFlashMemory.c
 tests/common/flash_sim/TestFlashMemory.h
 tests/eth/eth_frames.c

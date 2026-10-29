@@ -99,6 +99,7 @@ target_compile_definitions(test_target_cm7 INTERFACE
 add_subdirectory(common)
 add_subdirectory(fdcan)
 add_subdirectory(buffer)
+add_subdirectory(channel)
 add_subdirectory(spi)
 add_subdirectory(app)
 add_subdirectory(bootloader)
