@@ -18,6 +18,7 @@
 #include "FileHandler.h"
 #include "EthAbs.h"
 #include "EthAppPort.h"
+#include "NetMsg.h"
 #include "SettingsHandler.h"
 #include "CanAbs.h"
 #include "fdcan.h"
@@ -505,6 +506,8 @@ static void Core0Task0Main(void *parameters)
 
         Error_Handler();
     }
+
+    NetMsg_Init();
 
     if (COMM_SUCCESS != EthAbs_Init())
     {

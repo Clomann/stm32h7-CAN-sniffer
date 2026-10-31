@@ -1,5 +1,6 @@
-/* Application side of EthAppPort.h: forwards every call from the web code to
- * its current implementation. */
+/* Application side of EthAppPort.h. Messages from the network side
+ * (EthAppPortNet.c) are handled in EthAppPort_Process(); the functions below
+ * forward directly to the application. */
 
 #include "EthAppPort.h"
 
@@ -9,6 +10,7 @@
 #include "CanLogManager.h"
 #include "FileHandler.h"
 #include "MmcAdapter.h"
+#include "NetMsg.h"
 #include "diskio.h"
 #include "WebInterface.h"
 #include "http_cgi_ssi.h"
@@ -24,26 +26,6 @@ static struct
     char *log_read_data;
     uint32_t log_read_len;
 } Pending;
-
-/* --- Commands ----------------------------------------------------------- */
-
-void EthAppPort_RequestAction(uint8_t action)
-{
-    WebInterface_GetActionHook(action);
-}
-
-void EthAppPort_RequestFormatting(
-    uint32_t cluster_size,
-    uint32_t log_file_size,
-    uint32_t log_file_count
-)
-{
-    WebInterface_RequestFormattingHook(
-        cluster_size,
-        log_file_size,
-        log_file_count
-    );
-}
 
 /* --- Settings ----------------------------------------------------------- */
 
@@ -69,16 +51,6 @@ void EthAppPort_PostSetting(char *key, char *val)
 
 /* --- Firmware update ---------------------------------------------------- */
 
-void EthAppPort_ResetFirmwareVerify(void)
-{
-    WebInterface_ResetFirmwareVerifyHook();
-}
-
-void EthAppPort_RequestFirmwareVerify(void)
-{
-    WebInterface_RequestFirmwareVerifyHook();
-}
-
 void EthAppPort_GetFirmwareVerifyStatus(
     uint8_t *state,
     uint32_t *processed,
@@ -96,11 +68,6 @@ uint8_t EthAppPort_IsFirmwareVerified(void)
 void EthAppPort_RequestPrepareFirmwareUpload(void)
 {
     Pending.prepare_upload = true;
-}
-
-void EthAppPort_RequestFirmwareApply(void)
-{
-    WebInterface_RequestFirmwareApplyHook();
 }
 
 UpdateIngestPipelineStatusType EthAppPort_FwIngestBegin(
@@ -334,8 +301,51 @@ void EthAppPort_LogFileClose(void)
 
 /* --- Application side ---------------------------------------------------- */
 
+static void EthAppPort_HandleFrame(const ChannelFrameType *frame)
+{
+    switch (frame->type)
+    {
+    case NET_EVT_CMD_ACTION: {
+        NetMsgCmdActionType msg;
+
+        memcpy(&msg, frame->payload, sizeof(msg));
+        WebInterface_GetActionHook(msg.action);
+        break;
+    }
+    case NET_EVT_CMD_FORMAT: {
+        NetMsgCmdFormatType msg;
+
+        memcpy(&msg, frame->payload, sizeof(msg));
+        WebInterface_RequestFormattingHook(
+            msg.cluster_size,
+            msg.log_file_size,
+            msg.log_file_count
+        );
+        break;
+    }
+    case NET_EVT_CMD_FW_VERIFY_RESET:
+        WebInterface_ResetFirmwareVerifyHook();
+        break;
+    case NET_EVT_CMD_FW_VERIFY:
+        WebInterface_RequestFirmwareVerifyHook();
+        break;
+    case NET_EVT_CMD_FW_APPLY:
+        WebInterface_RequestFirmwareApplyHook();
+        break;
+    default:
+        break;
+    }
+}
+
 void EthAppPort_Process(void)
 {
+    ChannelFrameType frame;
+
+    while (CHANNEL_E_OK == Channel_Receive(&NetMsg_NetToApp, &frame))
+    {
+        EthAppPort_HandleFrame(&frame);
+    }
+
     if (Pending.prepare_upload)
     {
         Pending.prepare_upload = false;

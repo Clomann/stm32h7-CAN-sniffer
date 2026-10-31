@@ -31,6 +31,7 @@ app/services/http/WebInterface.c
 app/services/http/WebInterface.h
 app/services/http/fs/fsdata_custom.c
 app/services/http/inc/EthAppPort.h
+app/services/http/inc/NetMsg.h
 app/services/http/inc/app_ethernet.h
 app/services/http/inc/app_mdns.h
 app/services/http/inc/ethernetif.h
@@ -41,6 +42,8 @@ app/services/http/inc/lwip.h
 app/services/http/inc/lwipopts.h
 app/services/http/inc/os_stub.h
 app/services/http/inc/tcp_echoserver.h
+app/services/http/src/EthAppPortNet.c
+app/services/http/src/NetMsg.c
 app/services/http/src/app_ethernet.c
 app/services/http/src/app_mdns.c
 app/services/http/src/ethernetif.c
