@@ -19,6 +19,7 @@
 
 #include "main.h"
 #include "EthAbs.h"
+#include "NetMsg.h"
 #include "SettingsHandler.h"
 #include "core_json.h"
 #include "fdcan.h"
@@ -84,6 +85,7 @@ void setUp(void)
     test_app_hooks_reset();
     test_eth_set_link(true);
     test_eth_reset();
+    NetMsg_Init();
 
     /* LAN8742_Init() busy-waits 2 s on the tick. */
     test_eth_tick_free_running(true);

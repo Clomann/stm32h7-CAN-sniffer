@@ -3,8 +3,11 @@
 /* Outbound seam of the network stack: every call from the web code
  * (httpd, CGI/SSI, fs_custom*, httpd_post, WebInterface) into the rest of the
  * firmware goes through these functions. The web code must not call app
- * modules directly. The application side (app/cores/cm7/Src/EthAppPort.c)
- * implements them.
+ * modules directly.
+ *
+ * Commands are NetMsg events over a Channel (network side: EthAppPortNet.c);
+ * the application side (app/cores/cm7/Src/EthAppPort.c) handles them and
+ * implements the other functions directly.
  *
  * Requests (EthAppPort_Request*) only queue work. The application completes
  * them later from EthAppPort_Process() by calling the matching *Done
@@ -24,6 +27,9 @@ typedef uint8_t EthAppPortStatusType;
 #define ETH_APP_PORT_NOT_OK ((EthAppPortStatusType)1U)
 
 /* --- Commands (Core0Task0) ---------------------------------------------- */
+
+/* Commands are events: they return at once and take effect when the
+ * application side runs EthAppPort_Process(). They keep their order. */
 
 /* 0 = stop logging, 1 = start logging. */
 void EthAppPort_RequestAction(uint8_t action);

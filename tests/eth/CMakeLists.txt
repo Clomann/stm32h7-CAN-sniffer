@@ -56,6 +56,7 @@ add_library(eth STATIC
     ${REPO_ROOT}/platform/drivers/eth/eth.c
     ${REPO_ROOT}/platform/drivers/EthAbs/EthAbs.c
     ${REPO_ROOT}/platform/drivers/comm/CommManager/CommManager.c
+    ${REPO_ROOT}/platform/drivers/comm/Channel/Channel.c
     ${HTTP_DIR}/WebInterface.c
     ${HTTP_DIR}/src/app_ethernet.c
     ${HTTP_DIR}/src/app_mdns.c
@@ -69,6 +70,8 @@ add_library(eth STATIC
     ${HTTP_DIR}/src/httpd_cgi_ssi.c
     ${HTTP_DIR}/src/httpd_post.c
     ${HTTP_DIR}/src/lwip.c
+    ${HTTP_DIR}/src/NetMsg.c
+    ${HTTP_DIR}/src/EthAppPortNet.c
     ${HTTP_DIR}/src/tcp_echoserver.c
     ${REPO_ROOT}/app/cores/cm7/Src/EthAppPort.c
     ${REPO_ROOT}/app/services/config/SettingsHandler.c
@@ -106,6 +109,7 @@ target_include_directories(eth PUBLIC
     ${REPO_ROOT}/platform/drivers/EthAbs
     ${REPO_ROOT}/platform/drivers/comm/CommManager
     ${REPO_ROOT}/platform/drivers/comm/CommHandle
+    ${REPO_ROOT}/platform/drivers/comm/Channel
     ${REPO_ROOT}/middleware/freertos
     ${REPO_ROOT}/libs/coreJSON/source/include
     ${REPO_ROOT}/libs/ff15a/source
