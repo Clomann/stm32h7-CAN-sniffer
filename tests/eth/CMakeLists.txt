@@ -69,6 +69,7 @@ add_library(eth STATIC
     ${HTTP_DIR}/src/fs_custom_logs.c
     ${HTTP_DIR}/src/httpd_cgi_ssi.c
     ${HTTP_DIR}/src/httpd_post.c
+    ${HTTP_DIR}/src/httpd_settings.c
     ${HTTP_DIR}/src/lwip.c
     ${HTTP_DIR}/src/NetMsg.c
     ${HTTP_DIR}/src/EthAppPortNet.c

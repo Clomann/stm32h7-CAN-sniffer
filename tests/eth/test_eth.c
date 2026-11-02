@@ -137,6 +137,7 @@ void test_HTTP_GET_logger_status_returns_json_from_app_getters(void);
 void test_CGI_GET_action_start_calls_the_action_hook(void);
 void test_CGI_GET_action_format_calls_the_formatting_hook(void);
 void test_settings_POST_changes_app_settings_and_redirects(void);
+void test_settings_CGI_GET_changes_valid_settings_only(void);
 
 /* 10: firmware POST */
 void test_firmware_POST_hands_all_bytes_to_ingest_in_order(void);
@@ -237,6 +238,7 @@ int main(void)
     RUN_ISOLATED(test_CGI_GET_action_start_calls_the_action_hook);
     RUN_ISOLATED(test_CGI_GET_action_format_calls_the_formatting_hook);
     RUN_ISOLATED(test_settings_POST_changes_app_settings_and_redirects);
+    RUN_ISOLATED(test_settings_CGI_GET_changes_valid_settings_only);
     RUN_ISOLATED(test_firmware_POST_hands_all_bytes_to_ingest_in_order);
     RUN_ISOLATED(test_connection_beyond_the_httpd_limit_is_reset);
     RUN_ISOLATED(test_log_download_streams_the_file_byte_for_byte);
@@ -1212,6 +1214,29 @@ void test_settings_POST_changes_app_settings_and_redirects(void)
     TEST_ASSERT_NOT_NULL(
         strstr(response_text(&conn), "\r\nLocation: /can.shtml\r\n")
     );
+}
+
+void test_settings_CGI_GET_changes_valid_settings_only(void)
+{
+    static TcpPeerType conn;
+
+    bring_up_for_tcp();
+    /* mode1=7 and baud2=125000 are not offered: they keep the old value. */
+    http_get(
+        &conn,
+        50013U,
+        "/can.cgi?baud1=1000000&mode1=7&baud2=125000&mode2=3"
+    );
+
+    TEST_ASSERT_EQUAL_UINT32(1000000U, AppSettings.can1.baudrate);
+    TEST_ASSERT_EQUAL_UINT8(FDCAN_MODE_1, AppSettings.can1.mode);
+    TEST_ASSERT_EQUAL_UINT32(250000U, AppSettings.can2.baudrate);
+    TEST_ASSERT_EQUAL_UINT8(FDCAN_MODE_3, AppSettings.can2.mode);
+    TEST_ASSERT_EQUAL_UINT8(1U, AppSettings.updated);
+    /* No action=apply. */
+    TEST_ASSERT_EQUAL_UINT32(0U, test_app_hooks.settings_apply_calls);
+    /* The CGI answers with can.shtml. */
+    TEST_ASSERT_EQUAL_UINT(200U, http_status(&conn));
 }
 
 /* ===== 10: firmware POST ===== */

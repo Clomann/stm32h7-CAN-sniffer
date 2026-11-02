@@ -5,7 +5,8 @@
  * firmware goes through these functions. The web code must not call app
  * modules directly.
  *
- * Commands are NetMsg events over a Channel (network side: EthAppPortNet.c);
+ * Commands and settings are NetMsg events over a Channel (network side:
+ * EthAppPortNet.c);
  * the application side (app/cores/cm7/Src/EthAppPort.c) handles them and
  * implements the other functions directly.
  *
@@ -41,17 +42,24 @@ void EthAppPort_RequestFormatting(
 
 /* --- Settings (SettingsHandler) ----------------------------------------- */
 
-/* CGI /can.cgi parameters. */
-void EthAppPort_SetSettings(
-    int iIndex,
-    int iNumParams,
-    char *pcParam[],
-    char *pcValue[]
-);
+/* A field of 0 keeps the current value. */
+typedef struct
+{
+    uint32_t baudrate; /* bit/s */
+    uint8_t mode; /* 1 = normal, 2 = listen only, 3 = off */
+} EthAppPortCanSettingsType;
+
+typedef struct
+{
+    EthAppPortCanSettingsType can1;
+    EthAppPortCanSettingsType can2;
+    uint8_t apply; /* 1 = apply the CAN settings once the tracer is stopped */
+} EthAppPortSettingsType;
+
+/* The settings of one /can.cgi request. An event, like the commands. */
+void EthAppPort_RequestSettings(const EthAppPortSettingsType *settings);
 /* SSI tag text for can.shtml; returns the inserted length. */
 int EthAppPort_GetSetting(int iIndex, char *pcInsert, int iInsertLen);
-/* One key/value pair of a settings POST. */
-void EthAppPort_PostSetting(char *key, char *val);
 
 /* --- Firmware update (Core0Task0, UpdateIngestPipeline) ----------------- */
 

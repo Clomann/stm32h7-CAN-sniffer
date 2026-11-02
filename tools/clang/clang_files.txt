@@ -38,6 +38,7 @@ app/services/http/inc/ethernetif.h
 app/services/http/inc/fs_custom.h
 app/services/http/inc/http_cgi_ssi.h
 app/services/http/inc/httpd_post.h
+app/services/http/inc/httpd_settings.h
 app/services/http/inc/lwip.h
 app/services/http/inc/lwipopts.h
 app/services/http/inc/os_stub.h
@@ -56,6 +57,7 @@ app/services/http/src/fs_custom_logger.c
 app/services/http/src/fs_custom_logs.c
 app/services/http/src/httpd_cgi_ssi.c
 app/services/http/src/httpd_post.c
+app/services/http/src/httpd_settings.c
 app/services/http/src/lwip.c
 app/services/http/src/tcp_echoserver.c
 app/services/iap/Iap.c

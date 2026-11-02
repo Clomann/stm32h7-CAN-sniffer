@@ -50,6 +50,21 @@ void EthAppPort_RequestFormatting(
     EthAppPortNet_SendEvent(NET_EVT_CMD_FORMAT, &msg, sizeof(msg));
 }
 
+/* --- Settings ----------------------------------------------------------- */
+
+void EthAppPort_RequestSettings(const EthAppPortSettingsType *settings)
+{
+    NetMsgSettingsType msg = {
+        .can1_baudrate = settings->can1.baudrate,
+        .can2_baudrate = settings->can2.baudrate,
+        .can1_mode     = settings->can1.mode,
+        .can2_mode     = settings->can2.mode,
+        .apply         = settings->apply,
+    };
+
+    EthAppPortNet_SendEvent(NET_EVT_SETTINGS, &msg, sizeof(msg));
+}
+
 /* --- Firmware update ---------------------------------------------------- */
 
 void EthAppPort_ResetFirmwareVerify(void)

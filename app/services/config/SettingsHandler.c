@@ -4,145 +4,35 @@
 
 #include "SettingsHandler.h"
 #include "http_cgi_ssi.h"
-#include "httpd_post.h"
 #include "core_json.h"
-#include "fdcan.h"
 
 #define SETTINGS_HANDLER_JSON_BUFFER_SIZE 256U
 
 static AppConfigType *AppSettings;
 
-static void consume_param_values(char *param, char *value)
+static void m_SetCan(AppFcdanConfigType *can, uint32_t baudrate, uint8_t mode)
 {
-    AppFcdanConfigType *pCanConfig;
-    const char Baudrate[] = "baud";
-    const char Mode[]     = "mode";
-
-    /* check parameter "baud" */
-    if (strncmp(param, Baudrate, sizeof(Baudrate) - 1) == 0)
+    if ((baudrate != 0U) && (baudrate != can->baudrate))
     {
-        uint32_t NewBaudrate = 0;
-        uint32_t OldBaudrate = 0;
-
-        if (strcmp(param, "baud1") == 0)
-        {
-            pCanConfig = &AppSettings->can1;
-        }
-        else if (strcmp(param, "baud2") == 0)
-        {
-            pCanConfig = &AppSettings->can2;
-        }
-        else
-        {
-            return;
-        }
-
-        OldBaudrate = pCanConfig->baudrate;
-
-        if (strcmp(value, "250000") == 0)
-        {
-            NewBaudrate = 250000;
-        }
-        else if (strcmp(value, "500000") == 0)
-        {
-            NewBaudrate = 500000;
-        }
-        else if (strcmp(value, "1000000") == 0)
-        {
-            NewBaudrate = 1000000;
-        }
-        else
-        {
-            NewBaudrate = OldBaudrate;
-        }
-
-        if (NewBaudrate != OldBaudrate)
-        {
-            AppSettings->updated = 1U;
-        }
-
-        pCanConfig->baudrate = NewBaudrate;
+        can->baudrate        = baudrate;
+        AppSettings->updated = 1U;
     }
-    else if (strncmp(param, Mode, sizeof(Mode) - 1) == 0)
+
+    if ((mode != 0U) && (mode != can->mode))
     {
-        uint32_t NewMode = 0;
-        uint32_t OldMode = 0;
-
-        if (strcmp(param, "mode1") == 0)
-        {
-            pCanConfig = &AppSettings->can1;
-        }
-        else if (strcmp(param, "mode2") == 0)
-        {
-            pCanConfig = &AppSettings->can2;
-        }
-        else
-        {
-            return;
-        }
-
-        OldMode = pCanConfig->mode;
-
-        if (strcmp(value, "1") == 0)
-        {
-            NewMode = FDCAN_MODE_1;
-        }
-        else if (strcmp(value, "2") == 0)
-        {
-            NewMode = FDCAN_MODE_2;
-        }
-        else if (strcmp(value, "3") == 0)
-        {
-            NewMode = FDCAN_MODE_3;
-        }
-        else
-        {
-            NewMode = OldMode;
-        }
-
-        if (NewMode != OldMode)
-        {
-            AppSettings->updated = 1U;
-        }
-
-        pCanConfig->mode = (uint8_t)NewMode;
-    }
-    else if (strcmp(param, "action") == 0)
-    {
-        if (strcmp(value, "apply") == 0)
-        {
-            SettingsHandler_ApplyRequestCallback();
-        }
+        can->mode            = mode;
+        AppSettings->updated = 1U;
     }
 }
 
-void httpd_post_cb(char *key, char *val)
+void SettingsHandler_SetCan1(uint32_t baudrate, uint8_t mode)
 {
-    consume_param_values(key, val);
+    m_SetCan(&AppSettings->can1, baudrate, mode);
 }
 
-void http_app_set_setting(
-    int iIndex,
-    int iNumParams,
-    char *pcParam[],
-    char *pcValue[]
-)
+void SettingsHandler_SetCan2(uint32_t baudrate, uint8_t mode)
 {
-    uint32_t i  = 0;
-    char *param = NULL;
-    char *value = NULL;
-
-    if (iIndex == 1)
-    {
-        /* Check cgi parameter */
-        for (i = 0; i < (uint32_t)iNumParams; i++)
-        {
-            param = pcParam[i];
-            value = pcValue[i];
-
-            consume_param_values(param, value);
-        }
-    }
+    m_SetCan(&AppSettings->can2, baudrate, mode);
 }
 
 int http_app_get_setting(int iIndex, char *pcInsert, int iInsertLen)

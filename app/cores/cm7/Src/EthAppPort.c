@@ -11,10 +11,10 @@
 #include "FileHandler.h"
 #include "MmcAdapter.h"
 #include "NetMsg.h"
+#include "SettingsHandler.h"
 #include "diskio.h"
 #include "WebInterface.h"
 #include "http_cgi_ssi.h"
-#include "httpd_post.h"
 
 static FatFsDeviceType LogReadFileDevice;
 
@@ -29,24 +29,9 @@ static struct
 
 /* --- Settings ----------------------------------------------------------- */
 
-void EthAppPort_SetSettings(
-    int iIndex,
-    int iNumParams,
-    char *pcParam[],
-    char *pcValue[]
-)
-{
-    http_app_set_setting(iIndex, iNumParams, pcParam, pcValue);
-}
-
 int EthAppPort_GetSetting(int iIndex, char *pcInsert, int iInsertLen)
 {
     return http_app_get_setting(iIndex, pcInsert, iInsertLen);
-}
-
-void EthAppPort_PostSetting(char *key, char *val)
-{
-    httpd_post_cb(key, val);
 }
 
 /* --- Firmware update ---------------------------------------------------- */
@@ -332,6 +317,18 @@ static void EthAppPort_HandleFrame(const ChannelFrameType *frame)
     case NET_EVT_CMD_FW_APPLY:
         WebInterface_RequestFirmwareApplyHook();
         break;
+    case NET_EVT_SETTINGS: {
+        NetMsgSettingsType msg;
+
+        memcpy(&msg, frame->payload, sizeof(msg));
+        SettingsHandler_SetCan1(msg.can1_baudrate, msg.can1_mode);
+        SettingsHandler_SetCan2(msg.can2_baudrate, msg.can2_mode);
+        if (msg.apply != 0U)
+        {
+            SettingsHandler_ApplyRequestCallback();
+        }
+        break;
+    }
     default:
         break;
     }

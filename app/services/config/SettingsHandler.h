@@ -33,6 +33,10 @@ typedef struct
 
 int SettingsHandler_ParseConfig(char *buff, uint32_t len, AppConfigType *cfg);
 uint8_t SettingsHandler_Init(AppConfigType *cfg);
+/* Changes the settings registered with SettingsHandler_Init(). A baudrate or
+ * mode of 0 keeps the current value; a change sets updated. */
+void SettingsHandler_SetCan1(uint32_t baudrate, uint8_t mode);
+void SettingsHandler_SetCan2(uint32_t baudrate, uint8_t mode);
 uint8_t SettingsHandler_Poll(AppConfigType *cfg);
 int SettingsHandler_CreateJsonString(
     AppConfigType *config,

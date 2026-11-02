@@ -23,6 +23,7 @@
 #include "http_cgi_ssi.h"
 #include "WebInterface.h"
 #include "EthAppPort.h"
+#include "httpd_settings.h"
 
 #include <string.h>
 #include <stdlib.h>
@@ -85,7 +86,16 @@ const char *CAN_config_CGI_Handler(
     char *pcValue[]
 )
 {
-    EthAppPort_SetSettings(iIndex, iNumParams, pcParam, pcValue);
+    if (iIndex == 1)
+    {
+        EthAppPortSettingsType settings = {0};
+
+        for (int i = 0; i < iNumParams; i++)
+        {
+            HttpdSettings_Parse(&settings, pcParam[i], pcValue[i]);
+        }
+        EthAppPort_RequestSettings(&settings);
+    }
 
     /* uri to send after cgi call*/
     return "/can.shtml";

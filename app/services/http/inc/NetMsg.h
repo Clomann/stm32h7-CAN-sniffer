@@ -18,6 +18,8 @@ typedef uint16_t NetMsgType;
 #define NET_EVT_CMD_FW_VERIFY_RESET ((NetMsgType)3U)
 #define NET_EVT_CMD_FW_VERIFY       ((NetMsgType)4U)
 #define NET_EVT_CMD_FW_APPLY        ((NetMsgType)5U)
+/* Settings */
+#define NET_EVT_SETTINGS ((NetMsgType)6U)
 
 typedef struct
 {
@@ -31,8 +33,19 @@ typedef struct
     uint32_t log_file_count;
 } NetMsgCmdFormatType;
 
+/* A baudrate or mode of 0 keeps the current value. */
+typedef struct
+{
+    uint32_t can1_baudrate; /* bit/s */
+    uint32_t can2_baudrate;
+    uint8_t can1_mode; /* 1 = normal, 2 = listen only, 3 = off */
+    uint8_t can2_mode;
+    uint8_t apply;
+} NetMsgSettingsType;
+
 _Static_assert(sizeof(NetMsgCmdActionType) <= CHANNEL_PAYLOAD_MAX, "size");
 _Static_assert(sizeof(NetMsgCmdFormatType) <= CHANNEL_PAYLOAD_MAX, "size");
+_Static_assert(sizeof(NetMsgSettingsType) <= CHANNEL_PAYLOAD_MAX, "size");
 
 /* Network side -> application side. Only the network side sends, only the
  * application side (EthAppPort_Process) receives. */
