@@ -4,6 +4,7 @@
 
 #include "httpd_post.h"
 #include "EthAppPort.h"
+#include "httpd_settings.h"
 
 #include "lwip/tcp.h"
 #include "lwip/apps/httpd.h"
@@ -20,6 +21,7 @@ typedef struct
     u8_t iap_failed;
     u8_t iap_fail_status;
     UpdateIngestPipelineContextType iap_pipeline;
+    EthAppPortSettingsType settings; /* HTTPD_POST_MODE_FORM_KV */
 } HttpdPostStateType;
 
 /* very small fixed-size map, because HTTPD limits the number of open
@@ -150,7 +152,7 @@ static void consume_byte(HttpdPostStateType *ps, char c)
         break;
     case '&':
         ps->val[ps->vlen] = 0;
-        EthAppPort_PostSetting(ps->key, ps->val);
+        HttpdSettings_Parse(&ps->settings, ps->key, ps->val);
         ps->klen = ps->vlen = ps->phase = 0;
         break;
     default:
@@ -425,8 +427,9 @@ void httpd_post_finished(
                 if (ps->phase == 1 && ps->vlen)
                 {
                     ps->val[ps->vlen] = 0;
-                    EthAppPort_PostSetting(ps->key, ps->val);
+                    HttpdSettings_Parse(&ps->settings, ps->key, ps->val);
                 }
+                EthAppPort_RequestSettings(&ps->settings);
             }
             else if (ps->iap_failed != 0u)
             {

@@ -2,15 +2,6 @@
 
 #include <stdint.h>
 
-/* Shim functions */
-/**
- * @brief Handle parsed POST key-value pairs from the HTTP server shim.
- *
- * @param key POST parameter key.
- * @param val POST parameter value.
- */
-void httpd_post_cb(char *key, char *val);
-
 #define HTTPD_IAP_UPLOAD_STATE_IDLE        ((uint8_t)0u)
 #define HTTPD_IAP_UPLOAD_STATE_IN_PROGRESS ((uint8_t)1u)
 #define HTTPD_IAP_UPLOAD_STATE_READY       ((uint8_t)2u)
