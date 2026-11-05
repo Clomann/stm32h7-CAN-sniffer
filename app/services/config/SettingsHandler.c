@@ -345,20 +345,20 @@ static uint8_t m_CreateJSonString(
         maxLength,
         "{\n"
         "    \"CAN1\":{\n"
-        "        \"Baudrate\":%ld,\n"
+        "        \"Baudrate\":%lu,\n"
         "        \"Mode\":%d\n"
         "    },\n"
         "    \"CAN2\":{\n"
-        "        \"Baudrate\":%ld,\n"
+        "        \"Baudrate\":%lu,\n"
         "        \"Mode\":%d\n"
         "    },\n"
         "    \"HTTP\":{\n"
         "        \"IP\":\"%d.%d.%d.%d\"\n"
         "    }\n"
         "}\n",
-        cfg->can1.baudrate,
+        (unsigned long)cfg->can1.baudrate,
         cfg->can1.mode,
-        cfg->can2.baudrate,
+        (unsigned long)cfg->can2.baudrate,
         cfg->can2.mode,
         cfg->ip[0U],
         cfg->ip[1U],

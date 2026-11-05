@@ -110,7 +110,7 @@ bool FsCustomLogs_RenderMeta(
     {
         Progression = HeadIndex - TailIndex + 1;
     }
-    else if (HeadIndex < TailIndex)
+    else
     {
         Progression = Capacity + (HeadIndex - TailIndex + 1);
     }
