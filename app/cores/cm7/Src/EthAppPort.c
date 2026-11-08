@@ -91,7 +91,7 @@ EthAppPort_FwIngestAbort(UpdateIngestPipelineContextType *context)
 /* The web types are filled field by field, so they do not depend on the
  * application types. */
 static void EthAppPort_CopyBufferTelemetry(
-    FsCustomCanLogBufferTelemetryType *dst,
+    NetMsgCanLogBufferTelemetryType *dst,
     const CanLogBufferTelemetryType *src
 )
 {
@@ -123,7 +123,7 @@ static void EthAppPort_CopyBufferTelemetry(
 }
 
 static void EthAppPort_CopyTxReplayStats(
-    FsCustomStaticTxReplayStatsType *dst,
+    NetMsgStaticTxReplayStatsType *dst,
     const FdcanStaticTxReplayStatsType *src
 )
 {
@@ -143,7 +143,7 @@ static void EthAppPort_CopyTxReplayStats(
 }
 
 static void EthAppPort_CopyFdcanHealth(
-    FsCustomFdcanHealthStatsType *dst,
+    NetMsgFdcanHealthStatsType *dst,
     const CanAbsFdcanHealthStatsType *src
 )
 {
@@ -271,7 +271,7 @@ uint8_t EthAppPort_GetCanAbsHwRxFifoCapacity(uint32_t *frames)
 }
 
 uint8_t
-EthAppPort_GetStaticTxReplayStatsCan1(FsCustomStaticTxReplayStatsType *stats)
+EthAppPort_GetStaticTxReplayStatsCan1(NetMsgStaticTxReplayStatsType *stats)
 {
     FdcanStaticTxReplayStatsType tx_replay;
 
@@ -285,7 +285,7 @@ EthAppPort_GetStaticTxReplayStatsCan1(FsCustomStaticTxReplayStatsType *stats)
 }
 
 uint8_t
-EthAppPort_GetStaticTxReplayStatsCan2(FsCustomStaticTxReplayStatsType *stats)
+EthAppPort_GetStaticTxReplayStatsCan2(NetMsgStaticTxReplayStatsType *stats)
 {
     FdcanStaticTxReplayStatsType tx_replay;
 
@@ -298,7 +298,7 @@ EthAppPort_GetStaticTxReplayStatsCan2(FsCustomStaticTxReplayStatsType *stats)
     return 0U;
 }
 
-uint8_t EthAppPort_GetCanAbsFdcanHealthCan1(FsCustomFdcanHealthStatsType *stats)
+uint8_t EthAppPort_GetCanAbsFdcanHealthCan1(NetMsgFdcanHealthStatsType *stats)
 {
     CanAbsFdcanHealthStatsType health;
 
@@ -311,7 +311,7 @@ uint8_t EthAppPort_GetCanAbsFdcanHealthCan1(FsCustomFdcanHealthStatsType *stats)
     return 0U;
 }
 
-uint8_t EthAppPort_GetCanAbsFdcanHealthCan2(FsCustomFdcanHealthStatsType *stats)
+uint8_t EthAppPort_GetCanAbsFdcanHealthCan2(NetMsgFdcanHealthStatsType *stats)
 {
     CanAbsFdcanHealthStatsType health;
 
@@ -347,8 +347,7 @@ uint8_t EthAppPort_GetCanLogSdTimingMaxUs(
 }
 
 uint8_t
-EthAppPort_GetCanLogBufferTelemetry(FsCustomCanLogBufferTelemetryType *telemetry
-)
+EthAppPort_GetCanLogBufferTelemetry(NetMsgCanLogBufferTelemetryType *telemetry)
 {
     CanLogBufferTelemetryType buffer;
 

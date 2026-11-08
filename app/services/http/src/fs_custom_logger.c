@@ -256,36 +256,36 @@ bool FsCustomLogger_RenderStatus(
     size_t *payload_size
 )
 {
-    uint8_t IsTracerRunning                           = 1;
-    float BusLoadCan1                                 = 0.0;
-    float BusLoadCan2                                 = 0.0;
-    _Bool AnyFrameLost                                = false;
-    uint8_t PreallocErrors                            = 0U;
-    float Rb1BytesHighWaterPct                        = 0.0f;
-    uint32_t CanAbsRxHighWaterCan1                    = 0U;
-    uint32_t CanAbsRxHighWaterCan2                    = 0U;
-    uint32_t CanAbsRxCapacity                         = 0U;
-    float CanAbsRxHighWaterPctCan1                    = 0.0f;
-    float CanAbsRxHighWaterPctCan2                    = 0.0f;
-    uint32_t CanAbsHwRxFifoHighWaterCan1              = 0U;
-    uint32_t CanAbsHwRxFifoHighWaterCan2              = 0U;
-    uint32_t CanAbsHwRxFifoCapacity                   = 0U;
-    float CanAbsHwRxFifoHighWaterPctCan1              = 0.0f;
-    float CanAbsHwRxFifoHighWaterPctCan2              = 0.0f;
-    uint32_t FdcanMsgPortHighWater                    = 0U;
-    uint32_t FdcanMsgPortCapacity                     = 0U;
-    float FdcanMsgPortHighWaterPct                    = 0.0f;
-    uint64_t FrameCount                               = 0U;
-    unsigned long FrameCountHi                        = 0UL;
-    unsigned long FrameCountLo                        = 0UL;
-    uint32_t SdWriteMaxUs                             = 0U;
-    uint32_t SdSyncMaxUs                              = 0U;
-    uint32_t SdStoreBlockMaxUs                        = 0U;
-    FsCustomCanLogBufferTelemetryType BufferTelemetry = {0U};
-    FsCustomStaticTxReplayStatsType Can1TxReplayStats = {0U};
-    FsCustomStaticTxReplayStatsType Can2TxReplayStats = {0U};
-    FsCustomFdcanHealthStatsType Can1FdcanHealth      = {0U};
-    FsCustomFdcanHealthStatsType Can2FdcanHealth      = {0U};
+    uint8_t IsTracerRunning                         = 1;
+    float BusLoadCan1                               = 0.0;
+    float BusLoadCan2                               = 0.0;
+    _Bool AnyFrameLost                              = false;
+    uint8_t PreallocErrors                          = 0U;
+    float Rb1BytesHighWaterPct                      = 0.0f;
+    uint32_t CanAbsRxHighWaterCan1                  = 0U;
+    uint32_t CanAbsRxHighWaterCan2                  = 0U;
+    uint32_t CanAbsRxCapacity                       = 0U;
+    float CanAbsRxHighWaterPctCan1                  = 0.0f;
+    float CanAbsRxHighWaterPctCan2                  = 0.0f;
+    uint32_t CanAbsHwRxFifoHighWaterCan1            = 0U;
+    uint32_t CanAbsHwRxFifoHighWaterCan2            = 0U;
+    uint32_t CanAbsHwRxFifoCapacity                 = 0U;
+    float CanAbsHwRxFifoHighWaterPctCan1            = 0.0f;
+    float CanAbsHwRxFifoHighWaterPctCan2            = 0.0f;
+    uint32_t FdcanMsgPortHighWater                  = 0U;
+    uint32_t FdcanMsgPortCapacity                   = 0U;
+    float FdcanMsgPortHighWaterPct                  = 0.0f;
+    uint64_t FrameCount                             = 0U;
+    unsigned long FrameCountHi                      = 0UL;
+    unsigned long FrameCountLo                      = 0UL;
+    uint32_t SdWriteMaxUs                           = 0U;
+    uint32_t SdSyncMaxUs                            = 0U;
+    uint32_t SdStoreBlockMaxUs                      = 0U;
+    NetMsgCanLogBufferTelemetryType BufferTelemetry = {0U};
+    NetMsgStaticTxReplayStatsType Can1TxReplayStats = {0U};
+    NetMsgStaticTxReplayStatsType Can2TxReplayStats = {0U};
+    NetMsgFdcanHealthStatsType Can1FdcanHealth      = {0U};
+    NetMsgFdcanHealthStatsType Can2FdcanHealth      = {0U};
 
     if (0 != EthAppPort_IsTracerRunning(&IsTracerRunning))
     {
@@ -490,7 +490,7 @@ bool FsCustomLogger_RenderDebug(
     size_t *payload_size
 )
 {
-    FsCustomDebugSnapshotType Snapshot;
+    NetMsgDebugCountersType Snapshot;
     int n = 0;
 
     if ((NULL == DebugProvider.read)
