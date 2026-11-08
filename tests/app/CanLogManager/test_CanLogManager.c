@@ -88,14 +88,10 @@ void test_CanLogHandler_Init(void)
 {
     TEST_ASSERT_NOT_NULL(testCtrlData);
 
-    uint8_t running;
-    uint8_t result = FsCustom_IsTracerRunning(&running);
-    TEST_ASSERT_EQUAL(0, result);
+    bool running = false;
+    TEST_ASSERT_EQUAL(CAN_LOG_OK, appCanLogIsTracerRunning(&running));
     TEST_ASSERT_EQUAL(mockRunCanTracer, running);
-
-    uint32_t capacity;
-    FsCustom_GetCanLogCapacity(&capacity);
-    TEST_ASSERT_EQUAL(MAX_LOG_INDEX + 1U, capacity);
+    TEST_ASSERT_EQUAL(MAX_LOG_INDEX + 1U, appCanLogGetLogFileCount());
 }
 
 /**
@@ -449,7 +445,7 @@ void test_CommitFlushOnStop_PadsAndFlushes(void)
  */
 void test_BufferTelemetry_ReportsStoreWindowAndResets(void)
 {
-    FsCustomCanLogBufferTelemetryType telemetry = {0U};
+    CanLogBufferTelemetryType telemetry = {0U};
 
     appCanLogHandlerInit(testCtrlData);
 
@@ -461,7 +457,7 @@ void test_BufferTelemetry_ReportsStoreWindowAndResets(void)
     appCanLogHandlerPoll(testCtrlData);
 
     CanLogBuffer_Init();
-    TEST_ASSERT_EQUAL_UINT8(0U, FsCustom_GetCanLogBufferTelemetry(&telemetry));
+    TEST_ASSERT_EQUAL(CAN_LOG_OK, appCanLogReadBufferTelemetry(&telemetry));
 
     CanLogEntryStackBufferType entryBuf = {0};
     CanLogEntryType *entry              = (CanLogEntryType *)entryBuf.raw;
@@ -486,7 +482,7 @@ void test_BufferTelemetry_ReportsStoreWindowAndResets(void)
     mockRunCanTracer = false;
     appCanLogHandlerPoll(testCtrlData);
 
-    TEST_ASSERT_EQUAL_UINT8(0U, FsCustom_GetCanLogBufferTelemetry(&telemetry));
+    TEST_ASSERT_EQUAL(CAN_LOG_OK, appCanLogReadBufferTelemetry(&telemetry));
     TEST_ASSERT_EQUAL_UINT32(LOG_BUFFER_SIZE, telemetry.rb1_bytes_capacity);
     TEST_ASSERT_EQUAL_UINT32(0U, telemetry.rb1_bytes_now);
     TEST_ASSERT_EQUAL_UINT32(BLOCK_SIZE, telemetry.rb1_bytes_highwater);
@@ -523,7 +519,7 @@ void test_BufferTelemetry_ReportsStoreWindowAndResets(void)
     );
     TEST_ASSERT_EQUAL_UINT32(0U, telemetry.sd_sync_skipped_since_status);
 
-    TEST_ASSERT_EQUAL_UINT8(0U, FsCustom_GetCanLogBufferTelemetry(&telemetry));
+    TEST_ASSERT_EQUAL(CAN_LOG_OK, appCanLogReadBufferTelemetry(&telemetry));
     TEST_ASSERT_EQUAL_UINT32(0U, telemetry.sd_block_attempts_since_status);
     TEST_ASSERT_EQUAL_UINT32(0U, telemetry.sd_blocks_written_since_status);
     TEST_ASSERT_EQUAL_UINT32(0U, telemetry.rb1_bytes_min_since_status);
@@ -537,7 +533,7 @@ void test_BufferTelemetry_ReportsStoreWindowAndResets(void)
  */
 void test_BufferTelemetry_SkipsSyncWhenNoMetadataPending(void)
 {
-    FsCustomCanLogBufferTelemetryType telemetry = {0U};
+    CanLogBufferTelemetryType telemetry = {0U};
 
     appCanLogHandlerInit(testCtrlData);
 
@@ -549,7 +545,7 @@ void test_BufferTelemetry_SkipsSyncWhenNoMetadataPending(void)
     appCanLogHandlerPoll(testCtrlData);
 
     CanLogBuffer_Init();
-    TEST_ASSERT_EQUAL_UINT8(0U, FsCustom_GetCanLogBufferTelemetry(&telemetry));
+    TEST_ASSERT_EQUAL(CAN_LOG_OK, appCanLogReadBufferTelemetry(&telemetry));
 
     CanLogEntryStackBufferType entryBuf = {0};
     CanLogEntryType *entry              = (CanLogEntryType *)entryBuf.raw;
@@ -574,7 +570,7 @@ void test_BufferTelemetry_SkipsSyncWhenNoMetadataPending(void)
     mockRunCanTracer = false;
     appCanLogHandlerPoll(testCtrlData);
 
-    TEST_ASSERT_EQUAL_UINT8(0U, FsCustom_GetCanLogBufferTelemetry(&telemetry));
+    TEST_ASSERT_EQUAL(CAN_LOG_OK, appCanLogReadBufferTelemetry(&telemetry));
     TEST_ASSERT_EQUAL_UINT32(1U, telemetry.sd_blocks_written_since_status);
     TEST_ASSERT_EQUAL_UINT32(0U, telemetry.sd_block_errors_since_status);
     TEST_ASSERT_EQUAL_UINT32(100U, telemetry.sd_write_last_us);
@@ -688,9 +684,9 @@ void test_Preallocation_CreatesSizedFiles(void)
         TEST_ASSERT_EQUAL_UINT32(file_size, test_ff_get_file_size(path));
     }
 
-    uint8_t prealloc_error = 1U;
-    FsCustom_GetPreallocErrorFlag(&prealloc_error);
-    TEST_ASSERT_EQUAL_UINT8(0U, prealloc_error);
+    bool prealloc_error = true;
+    TEST_ASSERT_EQUAL(CAN_LOG_OK, appCanLogHasPreallocError(&prealloc_error));
+    TEST_ASSERT_FALSE(prealloc_error);
 
     appCanLogSetFileConfig(0U, 0U);
 }
@@ -707,15 +703,13 @@ void test_FileRotation_WrapsHeadTailAtLimit(void)
     appCanLogSetFileConfig(0U, file_count);
     appCanLogHandlerInit(testCtrlData);
 
-    uint32_t capacity = 0;
-    FsCustom_GetCanLogCapacity(&capacity);
-    TEST_ASSERT_EQUAL_UINT32(file_count, capacity);
+    TEST_ASSERT_EQUAL_UINT32(file_count, appCanLogGetLogFileCount());
 
     uint32_t head = 0;
     uint32_t tail = 0;
 
-    FsCustom_GetCanLogHeadIndex(&head);
-    FsCustom_GetCanLogTailIndex(&tail);
+    appCanLogGetFileHeadIndex(&head);
+    appCanLogGetFileTailIndex(&tail);
     TEST_ASSERT_EQUAL_UINT32(0U, head);
     TEST_ASSERT_EQUAL_UINT32(0U, tail);
 
@@ -726,8 +720,8 @@ void test_FileRotation_WrapsHeadTailAtLimit(void)
     appCanLogHandlerPoll(testCtrlData);
     mockRunCanTracer = false;
     appCanLogHandlerPoll(testCtrlData);
-    FsCustom_GetCanLogHeadIndex(&head);
-    FsCustom_GetCanLogTailIndex(&tail);
+    appCanLogGetFileHeadIndex(&head);
+    appCanLogGetFileTailIndex(&tail);
     TEST_ASSERT_EQUAL_UINT32(1U, head);
     TEST_ASSERT_EQUAL_UINT32(0U, tail);
 
@@ -742,8 +736,8 @@ void test_FileRotation_WrapsHeadTailAtLimit(void)
         appCanLogHandlerPoll(testCtrlData);
     }
 
-    FsCustom_GetCanLogHeadIndex(&head);
-    FsCustom_GetCanLogTailIndex(&tail);
+    appCanLogGetFileHeadIndex(&head);
+    appCanLogGetFileTailIndex(&tail);
     TEST_ASSERT_EQUAL_UINT32(0U, head);
     TEST_ASSERT_EQUAL_UINT32(1U, tail);
 

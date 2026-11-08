@@ -53,6 +53,23 @@ uint32_t appCanLogGetLogFileCount(void);
 uint32_t appCanLogGetClusterSize(void);
 uint32_t appCanLogGetMaxLogIndex(void);
 
+/* Telemetry. CAN_LOG_ERR_INVALID_POINTER for a NULL argument. */
+CanLogResult appCanLogGetFileHeadIndex(uint32_t *index);
+CanLogResult appCanLogGetFileTailIndex(uint32_t *index);
+CanLogResult appCanLogIsTracerRunning(bool *running);
+CanLogResult appCanLogIsAnyFrameLost(bool *lost);
+CanLogResult appCanLogHasPreallocError(bool *error);
+CanLogResult appCanLogGetBusloadCan1(float *busload);
+CanLogResult appCanLogGetBusloadCan2(float *busload);
+CanLogResult appCanLogGetFrameCount(uint64_t *count);
+CanLogResult appCanLogGetSdTimingMaxUs(
+    uint32_t *write_us,
+    uint32_t *sync_us,
+    uint32_t *store_block_us
+);
+/* Restarts the *_since_status window. */
+CanLogResult appCanLogReadBufferTelemetry(CanLogBufferTelemetryType *telemetry);
+
 /**
  * @brief Set runtime parameters for the CAN log manager.
  *

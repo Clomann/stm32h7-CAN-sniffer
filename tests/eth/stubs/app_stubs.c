@@ -1,8 +1,8 @@
 /*
  * Link-time replacements for the application functions that EthAppPort.c
- * (linked into the test) forwards to: WebInterface hooks, CanLogManager
- * telemetry, the IAP ingest pipeline, FatFS log access, the SD card adapter
- * and the ErrorRecorder. Calls are recorded in test_app_hooks; values are
+ * (linked into the test) calls: WebInterface hooks, CanLogManager, CanAbs and
+ * FDCAN message port telemetry, the IAP ingest pipeline, FatFS log access, the
+ * SD card adapter and the ErrorRecorder. Calls are recorded in test_app_hooks; values are
  * canned. Settings go to the real SettingsHandler.c.
  */
 #include <stdio.h>
@@ -11,11 +11,13 @@
 #include "fs_custom.h"
 #include "WebInterface.h"
 #include "SettingsHandler.h"
+#include "CanAbs.h"
 #include "CanLogManager.h"
 #include "ErrorRecorder.h"
 #include "FileHandler.h"
 #include "MmcAdapter.h"
 #include "UpdateIngestPipeline.h"
+#include "fdcan_msg_port.h"
 
 #include "test_app_hooks.h"
 
@@ -26,9 +28,8 @@ void test_app_hooks_reset(void)
     memset(&test_app_hooks, 0, sizeof(test_app_hooks));
 
     test_app_hooks.prepare_fw_upload_result = 1U;
-    /* Non-zero: fs_custom_logs.c takes the head index modulo the capacity. */
-    test_app_hooks.canlog_capacity  = 64U;
-    test_app_hooks.log_file_size    = 4U * 1024U * 1024U;
+    test_app_hooks.log_file_size            = 4U * 1024U * 1024U;
+    /* Non-zero: fs_custom_logs.c takes the head index modulo the count. */
     test_app_hooks.log_file_count   = 64U;
     test_app_hooks.cluster_size     = 32U * 1024U;
     test_app_hooks.log_file_fail_at = UINT32_MAX;
@@ -98,134 +99,55 @@ void SettingsHandler_ApplyRequestCallback(void)
 
 /* ===== CanLogManager telemetry ===== */
 
-uint8_t FsCustom_GetCanLogHeadIndex(uint32_t *index)
+CanLogResult appCanLogGetFileHeadIndex(uint32_t *index)
 {
     *index = test_app_hooks.canlog_head_index;
-    return 0U;
+    return CAN_LOG_OK;
 }
 
-uint8_t FsCustom_GetCanLogTailIndex(uint32_t *index)
+CanLogResult appCanLogGetFileTailIndex(uint32_t *index)
 {
     *index = test_app_hooks.canlog_tail_index;
-    return 0U;
+    return CAN_LOG_OK;
 }
 
-uint8_t FsCustom_GetCanLogCapacity(uint32_t *capacity)
+CanLogResult appCanLogIsTracerRunning(bool *running)
 {
-    *capacity = test_app_hooks.canlog_capacity;
-    return 0U;
+    *running = (0U != test_app_hooks.tracer_running);
+    return CAN_LOG_OK;
 }
 
-uint8_t FsCustom_GetCanLogFrameCount(uint64_t *count)
+CanLogResult appCanLogIsAnyFrameLost(bool *lost)
+{
+    *lost = false;
+    return CAN_LOG_OK;
+}
+
+CanLogResult appCanLogHasPreallocError(bool *error)
+{
+    *error = false;
+    return CAN_LOG_OK;
+}
+
+CanLogResult appCanLogGetBusloadCan1(float *busload)
+{
+    *busload = 0.0f;
+    return CAN_LOG_OK;
+}
+
+CanLogResult appCanLogGetBusloadCan2(float *busload)
+{
+    *busload = 0.0f;
+    return CAN_LOG_OK;
+}
+
+CanLogResult appCanLogGetFrameCount(uint64_t *count)
 {
     *count = test_app_hooks.canlog_frame_count;
-    return 0U;
+    return CAN_LOG_OK;
 }
 
-uint8_t FsCustom_IsTracerRunning(uint8_t *running)
-{
-    *running = test_app_hooks.tracer_running;
-    return 0U;
-}
-
-_Bool FsCustom_IsAnyFrameLostFlag(void)
-{
-    return 0;
-}
-
-uint8_t FsCustom_GetPreallocErrorFlag(uint8_t *flag)
-{
-    *flag = 0U;
-    return 0U;
-}
-
-uint8_t FsCustom_GetBusloadCan1(float *busload)
-{
-    *busload = 0.0f;
-    return 0U;
-}
-
-uint8_t FsCustom_GetBusloadCan2(float *busload)
-{
-    *busload = 0.0f;
-    return 0U;
-}
-
-uint8_t FsCustom_GetCanAbsRxHighWaterCan1(uint32_t *frames)
-{
-    *frames = 0U;
-    return 0U;
-}
-
-uint8_t FsCustom_GetCanAbsRxHighWaterCan2(uint32_t *frames)
-{
-    *frames = 0U;
-    return 0U;
-}
-
-uint8_t FsCustom_GetCanAbsRxCapacity(uint32_t *frames)
-{
-    *frames = 0U;
-    return 0U;
-}
-
-uint8_t FsCustom_GetCanAbsHwRxFifoHighWaterCan1(uint32_t *frames)
-{
-    *frames = 0U;
-    return 0U;
-}
-
-uint8_t FsCustom_GetCanAbsHwRxFifoHighWaterCan2(uint32_t *frames)
-{
-    *frames = 0U;
-    return 0U;
-}
-
-uint8_t FsCustom_GetCanAbsHwRxFifoCapacity(uint32_t *frames)
-{
-    *frames = 0U;
-    return 0U;
-}
-
-uint8_t
-FsCustom_GetStaticTxReplayStatsCan1(FsCustomStaticTxReplayStatsType *stats)
-{
-    memset(stats, 0, sizeof(*stats));
-    return 0U;
-}
-
-uint8_t
-FsCustom_GetStaticTxReplayStatsCan2(FsCustomStaticTxReplayStatsType *stats)
-{
-    memset(stats, 0, sizeof(*stats));
-    return 0U;
-}
-
-uint8_t FsCustom_GetCanAbsFdcanHealthCan1(FsCustomFdcanHealthStatsType *stats)
-{
-    memset(stats, 0, sizeof(*stats));
-    return 0U;
-}
-
-uint8_t FsCustom_GetCanAbsFdcanHealthCan2(FsCustomFdcanHealthStatsType *stats)
-{
-    memset(stats, 0, sizeof(*stats));
-    return 0U;
-}
-
-uint8_t FsCustom_GetFdcanMsgPortHighWater(uint32_t *bytes)
-{
-    *bytes = 0U;
-    return 0U;
-}
-
-uint8_t FsCustom_GetFdcanMsgPortCapacity(uint32_t *bytes)
-{
-    *bytes = 0U;
-    return 0U;
-}
-
-uint8_t FsCustom_GetCanLogSdTimingMaxUs(
+CanLogResult appCanLogGetSdTimingMaxUs(
     uint32_t *write_us,
     uint32_t *sync_us,
     uint32_t *store_block_us
@@ -234,14 +156,13 @@ uint8_t FsCustom_GetCanLogSdTimingMaxUs(
     *write_us       = 0U;
     *sync_us        = 0U;
     *store_block_us = 0U;
-    return 0U;
+    return CAN_LOG_OK;
 }
 
-uint8_t
-FsCustom_GetCanLogBufferTelemetry(FsCustomCanLogBufferTelemetryType *telemetry)
+CanLogResult appCanLogReadBufferTelemetry(CanLogBufferTelemetryType *telemetry)
 {
     memset(telemetry, 0, sizeof(*telemetry));
-    return 0U;
+    return CAN_LOG_OK;
 }
 
 uint32_t appCanLogGetLogFileSize(void)
@@ -257,6 +178,77 @@ uint32_t appCanLogGetLogFileCount(void)
 uint32_t appCanLogGetClusterSize(void)
 {
     return test_app_hooks.cluster_size;
+}
+
+/* ===== CanAbs and the FDCAN message port ===== */
+
+uint8_t CanAbs_GetRxHighWater_Can1(uint32_t *frames)
+{
+    *frames = 0U;
+    return 0U;
+}
+
+uint8_t CanAbs_GetRxHighWater_Can2(uint32_t *frames)
+{
+    *frames = 0U;
+    return 0U;
+}
+
+uint32_t CanAbs_GetRxBufferCapacity(void)
+{
+    return 0U;
+}
+
+uint8_t CanAbs_GetHwRxFifoHighWater_Can1(uint32_t *frames)
+{
+    *frames = 0U;
+    return 0U;
+}
+
+uint8_t CanAbs_GetHwRxFifoHighWater_Can2(uint32_t *frames)
+{
+    *frames = 0U;
+    return 0U;
+}
+
+uint32_t CanAbs_GetHwRxFifoCapacity(void)
+{
+    return 0U;
+}
+
+uint8_t CanAbs_GetStaticTxReplayStats_Can1(FdcanStaticTxReplayStatsType *stats)
+{
+    memset(stats, 0, sizeof(*stats));
+    return 0U;
+}
+
+uint8_t CanAbs_GetStaticTxReplayStats_Can2(FdcanStaticTxReplayStatsType *stats)
+{
+    memset(stats, 0, sizeof(*stats));
+    return 0U;
+}
+
+uint8_t CanAbs_GetFdcanHealth_Can1(CanAbsFdcanHealthStatsType *stats)
+{
+    memset(stats, 0, sizeof(*stats));
+    return 0U;
+}
+
+uint8_t CanAbs_GetFdcanHealth_Can2(CanAbsFdcanHealthStatsType *stats)
+{
+    memset(stats, 0, sizeof(*stats));
+    return 0U;
+}
+
+uint8_t fdcan_msg_port_get_highwater_bytes(uint32_t *bytes)
+{
+    *bytes = 0U;
+    return 0U;
+}
+
+uint32_t fdcan_msg_port_get_capacity_bytes(void)
+{
+    return 0U;
 }
 
 /* ===== ErrorRecorder ===== */

@@ -1,5 +1,6 @@
 #include "CanLogDebugProvider.h"
 
+#include "CanAbs.h"
 #include "RuntimeChecks.h"
 #include "fs_custom.h"
 
@@ -9,8 +10,8 @@ static uint8_t
 CanLogDebugProvider_Read(void *context, FsCustomDebugSnapshotType *snapshot)
 {
     RuntimeChecksDiagnosticsType diagnostics;
-    FsCustomFdcanHealthStatsType can1_health = {0U};
-    FsCustomFdcanHealthStatsType can2_health = {0U};
+    CanAbsFdcanHealthStatsType can1_health = {0U};
+    CanAbsFdcanHealthStatsType can2_health = {0U};
 
     (void)context;
 
@@ -24,8 +25,8 @@ CanLogDebugProvider_Read(void *context, FsCustomDebugSnapshotType *snapshot)
         return 1U;
     }
 
-    (void)FsCustom_GetCanAbsFdcanHealthCan1(&can1_health);
-    (void)FsCustom_GetCanAbsFdcanHealthCan2(&can2_health);
+    (void)CanAbs_GetFdcanHealth_Can1(&can1_health);
+    (void)CanAbs_GetFdcanHealth_Can2(&can2_health);
 
     snapshot->can_rx_frames         = diagnostics.can_abs_frame_count;
     snapshot->can_rx_dropped_frames = diagnostics.can_abs_frame_drop_count;

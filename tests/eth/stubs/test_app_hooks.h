@@ -34,7 +34,6 @@ typedef struct
     /* Telemetry (CanLogManager.c) */
     uint32_t canlog_head_index;
     uint32_t canlog_tail_index;
-    uint32_t canlog_capacity;
     uint64_t canlog_frame_count;
     uint8_t tracer_running;
     uint32_t log_file_size;
