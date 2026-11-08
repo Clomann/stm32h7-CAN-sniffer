@@ -10,7 +10,6 @@
 #include "ErrorContext.h"
 #include "SettingsHandler.h"
 #include "ff.h"
-#include "fs_custom.h"
 #include "CanLogBuffer.h"
 #include "CanAbs.h"
 #include "CanCtrl.h"
@@ -483,59 +482,112 @@ uint32_t appCanLogGetMaxLogIndex(void)
     return 0U;
 }
 
-uint8_t FsCustom_GetCanLogHeadIndex(uint32_t *index)
+CanLogResult appCanLogGetFileHeadIndex(uint32_t *index)
 {
+    if (NULL == index)
+    {
+        return CAN_LOG_ERR_INVALID_POINTER;
+    }
+
     *index = CanLogCtrlData.CanLog.fileHeadIndex;
-    return 0U;
+    return CAN_LOG_OK;
 }
 
-_Bool FsCustom_IsAnyFrameLostFlag(void)
+CanLogResult appCanLogGetFileTailIndex(uint32_t *index)
 {
-    return CanLogCtrlData.framesLost;
-}
+    if (NULL == index)
+    {
+        return CAN_LOG_ERR_INVALID_POINTER;
+    }
 
-uint8_t FsCustom_GetCanLogTailIndex(uint32_t *index)
-{
     *index = CanLogCtrlData.CanLog.fileTailIndex;
-    return 0U;
+    return CAN_LOG_OK;
 }
 
-uint8_t FsCustom_GetCanLogCapacity(uint32_t *capacity)
+CanLogResult appCanLogIsTracerRunning(bool *running)
 {
-    *capacity = appCanLogGetLogFileCount();
-    return 0U;
-}
+    if (NULL == running)
+    {
+        return CAN_LOG_ERR_INVALID_POINTER;
+    }
 
-uint8_t FsCustom_IsTracerRunning(uint8_t *running)
-{
-    uint8_t res;
-
-    res      = 0;
     *running = *CanLogCtrlData.runCanTracer;
-
-    return res;
+    return CAN_LOG_OK;
 }
 
-uint8_t FsCustom_GetBusloadCan1(float *busload)
+CanLogResult appCanLogIsAnyFrameLost(bool *lost)
 {
+    if (NULL == lost)
+    {
+        return CAN_LOG_ERR_INVALID_POINTER;
+    }
+
+    *lost = CanLogCtrlData.framesLost;
+    return CAN_LOG_OK;
+}
+
+CanLogResult appCanLogHasPreallocError(bool *error)
+{
+    if (NULL == error)
+    {
+        return CAN_LOG_ERR_INVALID_POINTER;
+    }
+
+    *error = CanLogPreallocErrorCount > 0U;
+    return CAN_LOG_OK;
+}
+
+CanLogResult appCanLogGetBusloadCan1(float *busload)
+{
+    if (NULL == busload)
+    {
+        return CAN_LOG_ERR_INVALID_POINTER;
+    }
+
     *busload = CanLogCtrlData.Can1.busLoad;
-    return 0U;
+    return CAN_LOG_OK;
 }
 
-uint8_t FsCustom_GetBusloadCan2(float *busload)
+CanLogResult appCanLogGetBusloadCan2(float *busload)
 {
+    if (NULL == busload)
+    {
+        return CAN_LOG_ERR_INVALID_POINTER;
+    }
+
     *busload = CanLogCtrlData.Can2.busLoad;
-    return 0U;
+    return CAN_LOG_OK;
 }
 
-uint8_t FsCustom_GetRb1BytesHighWater(uint32_t *bytes)
+CanLogResult appCanLogGetFrameCount(uint64_t *count)
 {
-    *bytes = Rb1BytesHighWater;
-    return 0U;
+    if (NULL == count)
+    {
+        return CAN_LOG_ERR_INVALID_POINTER;
+    }
+
+    *count = CanLogManager_FrameCount;
+    return CAN_LOG_OK;
 }
 
-uint8_t
-FsCustom_GetCanLogBufferTelemetry(FsCustomCanLogBufferTelemetryType *telemetry)
+CanLogResult appCanLogGetSdTimingMaxUs(
+    uint32_t *write_us,
+    uint32_t *sync_us,
+    uint32_t *store_block_us
+)
+{
+    if ((NULL == write_us) || (NULL == sync_us) || (NULL == store_block_us))
+    {
+        return CAN_LOG_ERR_INVALID_POINTER;
+    }
+
+    *write_us       = CanLogSdWriteMaxUs;
+    *sync_us        = CanLogSdSyncMaxUs;
+    *store_block_us = CanLogSdStoreBlockMaxUs;
+    return CAN_LOG_OK;
+}
+
+CanLogResult appCanLogReadBufferTelemetry(CanLogBufferTelemetryType *telemetry)
 {
     uint32_t rb1_used_now;
     uint32_t sd_block_attempts;
@@ -543,7 +595,7 @@ FsCustom_GetCanLogBufferTelemetry(FsCustomCanLogBufferTelemetryType *telemetry)
 
     if (NULL == telemetry)
     {
-        return 1U;
+        return CAN_LOG_ERR_INVALID_POINTER;
     }
 
     rb1_used_now = CanLogManager_ReadRb1UsedBytes();
@@ -581,213 +633,7 @@ FsCustom_GetCanLogBufferTelemetry(FsCustomCanLogBufferTelemetryType *telemetry)
 
     CanLogManager_ResetBufferTelemetryWindow(rb1_used_now);
 
-    return 0U;
-}
-
-uint8_t FsCustom_GetCanAbsRxHighWaterCan1(uint32_t *frames)
-{
-    return CanAbs_GetRxHighWater_Can1(frames);
-}
-
-uint8_t FsCustom_GetCanAbsRxHighWaterCan2(uint32_t *frames)
-{
-    return CanAbs_GetRxHighWater_Can2(frames);
-}
-
-uint8_t FsCustom_GetCanAbsRxCapacity(uint32_t *frames)
-{
-    if (frames == NULL)
-    {
-        return 1U;
-    }
-
-    *frames = CanAbs_GetRxBufferCapacity();
-    return 0U;
-}
-
-static void CanLogManager_CopyFdcanHealthStats(
-    FsCustomFdcanHealthStatsType *dst,
-    const CanAbsFdcanHealthStatsType *src
-)
-{
-    dst->protocol_status         = src->protocol_status;
-    dst->error_counter           = src->error_counter;
-    dst->rx_fifo0_status         = src->rx_fifo0_status;
-    dst->interrupt_flags         = src->interrupt_flags;
-    dst->protocol_status_latched = src->protocol_status_latched;
-    dst->error_counter_latched   = src->error_counter_latched;
-    dst->rx_fifo0_status_latched = src->rx_fifo0_status_latched;
-    dst->interrupt_flags_latched = src->interrupt_flags_latched;
-    dst->rx_fifo0_lost_events    = src->rx_fifo0_lost_events;
-    dst->protocol_error_events   = src->protocol_error_events;
-    dst->error_warning_events    = src->error_warning_events;
-    dst->error_passive_events    = src->error_passive_events;
-    dst->bus_off_events          = src->bus_off_events;
-}
-
-uint8_t FsCustom_GetCanAbsFdcanHealthCan1(FsCustomFdcanHealthStatsType *stats)
-{
-    CanAbsFdcanHealthStatsType canabs_stats;
-
-    if (stats == NULL)
-    {
-        return 1U;
-    }
-
-    if (0U != CanAbs_GetFdcanHealth_Can1(&canabs_stats))
-    {
-        return 1U;
-    }
-
-    CanLogManager_CopyFdcanHealthStats(stats, &canabs_stats);
-    return 0U;
-}
-
-uint8_t FsCustom_GetCanAbsFdcanHealthCan2(FsCustomFdcanHealthStatsType *stats)
-{
-    CanAbsFdcanHealthStatsType canabs_stats;
-
-    if (stats == NULL)
-    {
-        return 1U;
-    }
-
-    if (0U != CanAbs_GetFdcanHealth_Can2(&canabs_stats))
-    {
-        return 1U;
-    }
-
-    CanLogManager_CopyFdcanHealthStats(stats, &canabs_stats);
-    return 0U;
-}
-
-uint8_t FsCustom_GetCanAbsHwRxFifoHighWaterCan1(uint32_t *frames)
-{
-    return CanAbs_GetHwRxFifoHighWater_Can1(frames);
-}
-
-uint8_t FsCustom_GetCanAbsHwRxFifoHighWaterCan2(uint32_t *frames)
-{
-    return CanAbs_GetHwRxFifoHighWater_Can2(frames);
-}
-
-uint8_t FsCustom_GetCanAbsHwRxFifoCapacity(uint32_t *frames)
-{
-    if (frames == NULL)
-    {
-        return 1U;
-    }
-
-    *frames = CanAbs_GetHwRxFifoCapacity();
-    return 0U;
-}
-
-uint8_t
-FsCustom_GetStaticTxReplayStatsCan1(FsCustomStaticTxReplayStatsType *stats)
-{
-    FdcanStaticTxReplayStatsType fdcan_stats;
-
-    if (stats == NULL)
-    {
-        return 1U;
-    }
-
-    if (0U != CanAbs_GetStaticTxReplayStats_Can1(&fdcan_stats))
-    {
-        return 1U;
-    }
-
-    stats->requests            = fdcan_stats.requests;
-    stats->completed           = fdcan_stats.completed;
-    stats->irqs                = fdcan_stats.irqs;
-    stats->last_completed_mask = fdcan_stats.last_completed_mask;
-    stats->buffer_mask         = fdcan_stats.buffer_mask;
-    stats->next_id_offset      = fdcan_stats.next_id_offset;
-    stats->tx_pending          = fdcan_stats.tx_pending;
-    stats->tx_occurred         = fdcan_stats.tx_occurred;
-    stats->tx_cancelled        = fdcan_stats.tx_cancelled;
-    stats->protocol_status     = fdcan_stats.protocol_status;
-    stats->error_counter       = fdcan_stats.error_counter;
-    stats->reload_errors       = fdcan_stats.reload_errors;
-    stats->active              = fdcan_stats.active;
-    return 0U;
-}
-
-uint8_t
-FsCustom_GetStaticTxReplayStatsCan2(FsCustomStaticTxReplayStatsType *stats)
-{
-    FdcanStaticTxReplayStatsType fdcan_stats;
-
-    if (stats == NULL)
-    {
-        return 1U;
-    }
-
-    if (0U != CanAbs_GetStaticTxReplayStats_Can2(&fdcan_stats))
-    {
-        return 1U;
-    }
-
-    stats->requests            = fdcan_stats.requests;
-    stats->completed           = fdcan_stats.completed;
-    stats->irqs                = fdcan_stats.irqs;
-    stats->last_completed_mask = fdcan_stats.last_completed_mask;
-    stats->buffer_mask         = fdcan_stats.buffer_mask;
-    stats->next_id_offset      = fdcan_stats.next_id_offset;
-    stats->tx_pending          = fdcan_stats.tx_pending;
-    stats->tx_occurred         = fdcan_stats.tx_occurred;
-    stats->tx_cancelled        = fdcan_stats.tx_cancelled;
-    stats->protocol_status     = fdcan_stats.protocol_status;
-    stats->error_counter       = fdcan_stats.error_counter;
-    stats->reload_errors       = fdcan_stats.reload_errors;
-    stats->active              = fdcan_stats.active;
-    return 0U;
-}
-
-uint8_t FsCustom_GetFdcanMsgPortHighWater(uint32_t *bytes)
-{
-    return fdcan_msg_port_get_highwater_bytes(bytes);
-}
-
-uint8_t FsCustom_GetFdcanMsgPortCapacity(uint32_t *bytes)
-{
-    if (bytes == NULL)
-    {
-        return 1U;
-    }
-
-    *bytes = fdcan_msg_port_get_capacity_bytes();
-    return 0U;
-}
-
-uint8_t FsCustom_GetCanLogFrameCount(uint64_t *count)
-{
-    *count = CanLogManager_FrameCount;
-    return 0U;
-}
-
-uint8_t FsCustom_GetPreallocErrorFlag(uint8_t *flag)
-{
-    *flag = (CanLogPreallocErrorCount > 0U) ? 1U : 0U;
-    return 0U;
-}
-
-uint8_t FsCustom_GetCanLogSdTimingMaxUs(
-    uint32_t *write_us,
-    uint32_t *sync_us,
-    uint32_t *store_block_us
-)
-{
-    if ((NULL == write_us) || (NULL == sync_us) || (NULL == store_block_us))
-    {
-        return 1U;
-    }
-
-    *write_us       = CanLogSdWriteMaxUs;
-    *sync_us        = CanLogSdSyncMaxUs;
-    *store_block_us = CanLogSdStoreBlockMaxUs;
-
-    return 0U;
+    return CAN_LOG_OK;
 }
 
 static bool appCanLogIsValidBaudrate(uint32_t value)

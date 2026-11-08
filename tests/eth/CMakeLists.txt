@@ -3,7 +3,7 @@
 # Production code from app/services/http, lwIP and the LAN8742 PHY driver is
 # compiled unchanged, including EthAppPort.c, the application side of the
 # web code's port. Only the ETH MAC (HAL_ETH_*), the tick, and the application
-# functions EthAppPort.c forwards to are replaced by test code.
+# and CAN driver functions EthAppPort.c calls are replaced by test code.
 
 set(STM32H7_DIR ${REPO_ROOT}/libs/STM32_HAL/STM32H7)
 set(LWIP_DIR    ${STM32H7_DIR}/Middlewares/Third_Party/LwIP)
@@ -106,6 +106,8 @@ target_include_directories(eth PUBLIC
     ${REPO_ROOT}/platform/Common/Inc
     ${REPO_ROOT}/platform/drivers
     ${REPO_ROOT}/platform/drivers/fdcan
+    ${REPO_ROOT}/platform/drivers/CanAbs
+    ${REPO_ROOT}/platform/ports
     ${REPO_ROOT}/platform/drivers/eth
     ${REPO_ROOT}/platform/drivers/EthAbs
     ${REPO_ROOT}/platform/drivers/comm/CommManager

@@ -7,12 +7,14 @@
 #include <stdbool.h>
 #include <string.h>
 
+#include "CanAbs.h"
 #include "CanLogManager.h"
 #include "FileHandler.h"
 #include "MmcAdapter.h"
 #include "NetMsg.h"
 #include "SettingsHandler.h"
 #include "diskio.h"
+#include "fdcan_msg_port.h"
 #include "WebInterface.h"
 #include "http_cgi_ssi.h"
 
@@ -86,111 +88,251 @@ EthAppPort_FwIngestAbort(UpdateIngestPipelineContextType *context)
 
 /* --- Telemetry ---------------------------------------------------------- */
 
+/* The web types are filled field by field, so they do not depend on the
+ * application types. */
+static void EthAppPort_CopyBufferTelemetry(
+    FsCustomCanLogBufferTelemetryType *dst,
+    const CanLogBufferTelemetryType *src
+)
+{
+    dst->rb1_bytes_capacity         = src->rb1_bytes_capacity;
+    dst->rb1_bytes_now              = src->rb1_bytes_now;
+    dst->rb1_bytes_highwater        = src->rb1_bytes_highwater;
+    dst->rb1_bytes_min_since_status = src->rb1_bytes_min_since_status;
+    dst->rb1_bytes_max_since_status = src->rb1_bytes_max_since_status;
+    dst->rb1_bytes_at_last_sd_block_start =
+        src->rb1_bytes_at_last_sd_block_start;
+    dst->rb1_bytes_at_last_sd_block_end_before_consume =
+        src->rb1_bytes_at_last_sd_block_end_before_consume;
+    dst->rb1_bytes_at_last_sd_block_end_after_consume =
+        src->rb1_bytes_at_last_sd_block_end_after_consume;
+    dst->sd_block_attempts_since_status = src->sd_block_attempts_since_status;
+    dst->sd_blocks_written_since_status = src->sd_blocks_written_since_status;
+    dst->sd_block_errors_since_status   = src->sd_block_errors_since_status;
+    dst->sd_last_block_frames           = src->sd_last_block_frames;
+    dst->sd_write_last_us               = src->sd_write_last_us;
+    dst->sd_sync_last_us                = src->sd_sync_last_us;
+    dst->sd_store_block_last_us         = src->sd_store_block_last_us;
+    dst->sd_write_max_since_status_us   = src->sd_write_max_since_status_us;
+    dst->sd_sync_max_since_status_us    = src->sd_sync_max_since_status_us;
+    dst->sd_store_block_max_since_status_us =
+        src->sd_store_block_max_since_status_us;
+    dst->sd_store_block_avg_since_status_us =
+        src->sd_store_block_avg_since_status_us;
+    dst->sd_sync_skipped_since_status = src->sd_sync_skipped_since_status;
+}
+
+static void EthAppPort_CopyTxReplayStats(
+    FsCustomStaticTxReplayStatsType *dst,
+    const FdcanStaticTxReplayStatsType *src
+)
+{
+    dst->requests            = src->requests;
+    dst->completed           = src->completed;
+    dst->irqs                = src->irqs;
+    dst->last_completed_mask = src->last_completed_mask;
+    dst->buffer_mask         = src->buffer_mask;
+    dst->next_id_offset      = src->next_id_offset;
+    dst->tx_pending          = src->tx_pending;
+    dst->tx_occurred         = src->tx_occurred;
+    dst->tx_cancelled        = src->tx_cancelled;
+    dst->protocol_status     = src->protocol_status;
+    dst->error_counter       = src->error_counter;
+    dst->reload_errors       = src->reload_errors;
+    dst->active              = src->active;
+}
+
+static void EthAppPort_CopyFdcanHealth(
+    FsCustomFdcanHealthStatsType *dst,
+    const CanAbsFdcanHealthStatsType *src
+)
+{
+    dst->protocol_status         = src->protocol_status;
+    dst->error_counter           = src->error_counter;
+    dst->rx_fifo0_status         = src->rx_fifo0_status;
+    dst->interrupt_flags         = src->interrupt_flags;
+    dst->protocol_status_latched = src->protocol_status_latched;
+    dst->error_counter_latched   = src->error_counter_latched;
+    dst->rx_fifo0_status_latched = src->rx_fifo0_status_latched;
+    dst->interrupt_flags_latched = src->interrupt_flags_latched;
+    dst->rx_fifo0_lost_events    = src->rx_fifo0_lost_events;
+    dst->protocol_error_events   = src->protocol_error_events;
+    dst->error_warning_events    = src->error_warning_events;
+    dst->error_passive_events    = src->error_passive_events;
+    dst->bus_off_events          = src->bus_off_events;
+}
+
+/* 0 = OK, as the port's getters report it. */
+static uint8_t EthAppPort_CanLogStatus(CanLogResult result)
+{
+    if (CAN_LOG_OK != result)
+    {
+        return 1U;
+    }
+
+    return 0U;
+}
+
 uint8_t EthAppPort_GetCanLogHeadIndex(uint32_t *index)
 {
-    return FsCustom_GetCanLogHeadIndex(index);
+    return EthAppPort_CanLogStatus(appCanLogGetFileHeadIndex(index));
 }
 
 uint8_t EthAppPort_GetCanLogTailIndex(uint32_t *index)
 {
-    return FsCustom_GetCanLogTailIndex(index);
+    return EthAppPort_CanLogStatus(appCanLogGetFileTailIndex(index));
 }
 
 uint8_t EthAppPort_GetCanLogCapacity(uint32_t *capacity)
 {
-    return FsCustom_GetCanLogCapacity(capacity);
+    *capacity = appCanLogGetLogFileCount();
+    return 0U;
 }
 
 uint8_t EthAppPort_GetCanLogFrameCount(uint64_t *count)
 {
-    return FsCustom_GetCanLogFrameCount(count);
+    return EthAppPort_CanLogStatus(appCanLogGetFrameCount(count));
 }
 
 uint8_t EthAppPort_IsTracerRunning(uint8_t *running)
 {
-    return FsCustom_IsTracerRunning(running);
+    bool tracer_running;
+
+    if (CAN_LOG_OK != appCanLogIsTracerRunning(&tracer_running))
+    {
+        return 1U;
+    }
+
+    *running = tracer_running ? 1U : 0U;
+    return 0U;
 }
 
 _Bool EthAppPort_IsAnyFrameLostFlag(void)
 {
-    return FsCustom_IsAnyFrameLostFlag();
+    bool lost = false;
+
+    (void)appCanLogIsAnyFrameLost(&lost);
+    return lost;
 }
 
 uint8_t EthAppPort_GetPreallocErrorFlag(uint8_t *flag)
 {
-    return FsCustom_GetPreallocErrorFlag(flag);
+    bool error;
+
+    if (CAN_LOG_OK != appCanLogHasPreallocError(&error))
+    {
+        return 1U;
+    }
+
+    *flag = error ? 1U : 0U;
+    return 0U;
 }
 
 uint8_t EthAppPort_GetBusloadCan1(float *busload)
 {
-    return FsCustom_GetBusloadCan1(busload);
+    return EthAppPort_CanLogStatus(appCanLogGetBusloadCan1(busload));
 }
 
 uint8_t EthAppPort_GetBusloadCan2(float *busload)
 {
-    return FsCustom_GetBusloadCan2(busload);
+    return EthAppPort_CanLogStatus(appCanLogGetBusloadCan2(busload));
 }
 
 uint8_t EthAppPort_GetCanAbsRxHighWaterCan1(uint32_t *frames)
 {
-    return FsCustom_GetCanAbsRxHighWaterCan1(frames);
+    return CanAbs_GetRxHighWater_Can1(frames);
 }
 
 uint8_t EthAppPort_GetCanAbsRxHighWaterCan2(uint32_t *frames)
 {
-    return FsCustom_GetCanAbsRxHighWaterCan2(frames);
+    return CanAbs_GetRxHighWater_Can2(frames);
 }
 
 uint8_t EthAppPort_GetCanAbsRxCapacity(uint32_t *frames)
 {
-    return FsCustom_GetCanAbsRxCapacity(frames);
+    *frames = CanAbs_GetRxBufferCapacity();
+    return 0U;
 }
 
 uint8_t EthAppPort_GetCanAbsHwRxFifoHighWaterCan1(uint32_t *frames)
 {
-    return FsCustom_GetCanAbsHwRxFifoHighWaterCan1(frames);
+    return CanAbs_GetHwRxFifoHighWater_Can1(frames);
 }
 
 uint8_t EthAppPort_GetCanAbsHwRxFifoHighWaterCan2(uint32_t *frames)
 {
-    return FsCustom_GetCanAbsHwRxFifoHighWaterCan2(frames);
+    return CanAbs_GetHwRxFifoHighWater_Can2(frames);
 }
 
 uint8_t EthAppPort_GetCanAbsHwRxFifoCapacity(uint32_t *frames)
 {
-    return FsCustom_GetCanAbsHwRxFifoCapacity(frames);
+    *frames = CanAbs_GetHwRxFifoCapacity();
+    return 0U;
 }
 
 uint8_t
 EthAppPort_GetStaticTxReplayStatsCan1(FsCustomStaticTxReplayStatsType *stats)
 {
-    return FsCustom_GetStaticTxReplayStatsCan1(stats);
+    FdcanStaticTxReplayStatsType tx_replay;
+
+    if (0U != CanAbs_GetStaticTxReplayStats_Can1(&tx_replay))
+    {
+        return 1U;
+    }
+
+    EthAppPort_CopyTxReplayStats(stats, &tx_replay);
+    return 0U;
 }
 
 uint8_t
 EthAppPort_GetStaticTxReplayStatsCan2(FsCustomStaticTxReplayStatsType *stats)
 {
-    return FsCustom_GetStaticTxReplayStatsCan2(stats);
+    FdcanStaticTxReplayStatsType tx_replay;
+
+    if (0U != CanAbs_GetStaticTxReplayStats_Can2(&tx_replay))
+    {
+        return 1U;
+    }
+
+    EthAppPort_CopyTxReplayStats(stats, &tx_replay);
+    return 0U;
 }
 
 uint8_t EthAppPort_GetCanAbsFdcanHealthCan1(FsCustomFdcanHealthStatsType *stats)
 {
-    return FsCustom_GetCanAbsFdcanHealthCan1(stats);
+    CanAbsFdcanHealthStatsType health;
+
+    if (0U != CanAbs_GetFdcanHealth_Can1(&health))
+    {
+        return 1U;
+    }
+
+    EthAppPort_CopyFdcanHealth(stats, &health);
+    return 0U;
 }
 
 uint8_t EthAppPort_GetCanAbsFdcanHealthCan2(FsCustomFdcanHealthStatsType *stats)
 {
-    return FsCustom_GetCanAbsFdcanHealthCan2(stats);
+    CanAbsFdcanHealthStatsType health;
+
+    if (0U != CanAbs_GetFdcanHealth_Can2(&health))
+    {
+        return 1U;
+    }
+
+    EthAppPort_CopyFdcanHealth(stats, &health);
+    return 0U;
 }
 
 uint8_t EthAppPort_GetFdcanMsgPortHighWater(uint32_t *bytes)
 {
-    return FsCustom_GetFdcanMsgPortHighWater(bytes);
+    return fdcan_msg_port_get_highwater_bytes(bytes);
 }
 
 uint8_t EthAppPort_GetFdcanMsgPortCapacity(uint32_t *bytes)
 {
-    return FsCustom_GetFdcanMsgPortCapacity(bytes);
+    *bytes = fdcan_msg_port_get_capacity_bytes();
+    return 0U;
 }
 
 uint8_t EthAppPort_GetCanLogSdTimingMaxUs(
@@ -199,14 +341,24 @@ uint8_t EthAppPort_GetCanLogSdTimingMaxUs(
     uint32_t *store_block_us
 )
 {
-    return FsCustom_GetCanLogSdTimingMaxUs(write_us, sync_us, store_block_us);
+    return EthAppPort_CanLogStatus(
+        appCanLogGetSdTimingMaxUs(write_us, sync_us, store_block_us)
+    );
 }
 
 uint8_t
 EthAppPort_GetCanLogBufferTelemetry(FsCustomCanLogBufferTelemetryType *telemetry
 )
 {
-    return FsCustom_GetCanLogBufferTelemetry(telemetry);
+    CanLogBufferTelemetryType buffer;
+
+    if (CAN_LOG_OK != appCanLogReadBufferTelemetry(&buffer))
+    {
+        return 1U;
+    }
+
+    EthAppPort_CopyBufferTelemetry(telemetry, &buffer);
+    return 0U;
 }
 
 uint32_t EthAppPort_GetLogFileSize(void)

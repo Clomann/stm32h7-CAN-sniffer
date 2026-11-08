@@ -104,40 +104,7 @@ typedef struct
     uint32_t sd_sync_skipped_since_status;
 } FsCustomCanLogBufferTelemetryType;
 
-/* Shim functions that need to be implemented by the caller */
-uint8_t FsCustom_GetCanLogHeadIndex(uint32_t *index);
-uint8_t FsCustom_GetCanLogTailIndex(uint32_t *index);
-uint8_t FsCustom_GetCanLogCapacity(uint32_t *capacity);
-uint8_t FsCustom_GetBusloadCan1(float *busload);
-uint8_t FsCustom_GetBusloadCan2(float *busload);
-uint8_t FsCustom_GetRb1BytesHighWater(uint32_t *bytes);
-uint8_t FsCustom_GetCanAbsRxHighWaterCan1(uint32_t *frames);
-uint8_t FsCustom_GetCanAbsRxHighWaterCan2(uint32_t *frames);
-uint8_t FsCustom_GetCanAbsRxCapacity(uint32_t *frames);
-uint8_t FsCustom_GetCanAbsHwRxFifoHighWaterCan1(uint32_t *frames);
-uint8_t FsCustom_GetCanAbsHwRxFifoHighWaterCan2(uint32_t *frames);
-uint8_t FsCustom_GetCanAbsHwRxFifoCapacity(uint32_t *frames);
-uint8_t
-FsCustom_GetStaticTxReplayStatsCan1(FsCustomStaticTxReplayStatsType *stats);
-uint8_t
-FsCustom_GetStaticTxReplayStatsCan2(FsCustomStaticTxReplayStatsType *stats);
-uint8_t FsCustom_GetCanAbsFdcanHealthCan1(FsCustomFdcanHealthStatsType *stats);
-uint8_t FsCustom_GetCanAbsFdcanHealthCan2(FsCustomFdcanHealthStatsType *stats);
-uint8_t FsCustom_GetFdcanMsgPortHighWater(uint32_t *bytes);
-uint8_t FsCustom_GetFdcanMsgPortCapacity(uint32_t *bytes);
-uint8_t FsCustom_GetCanLogFrameCount(uint64_t *count);
-uint8_t FsCustom_GetPreallocErrorFlag(uint8_t *flag);
-uint8_t FsCustom_GetCanLogSdTimingMaxUs(
-    uint32_t *write_us,
-    uint32_t *sync_us,
-    uint32_t *store_block_us
-);
-uint8_t
-FsCustom_GetCanLogBufferTelemetry(FsCustomCanLogBufferTelemetryType *telemetry);
 uint8_t FsCustom_SetDebugProvider(const FsCustomDebugProviderType *provider);
-
-uint8_t FsCustom_IsTracerRunning(uint8_t *running);
-_Bool FsCustom_IsAnyFrameLostFlag(void);
 
 /* lwIP httpd custom-file hooks.
  * Defined in fs_custom.c and called from lwIP's own fs.c, so these must keep
