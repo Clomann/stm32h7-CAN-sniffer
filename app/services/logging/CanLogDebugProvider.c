@@ -7,7 +7,7 @@
 #include <stddef.h>
 
 static uint8_t
-CanLogDebugProvider_Read(void *context, FsCustomDebugSnapshotType *snapshot)
+CanLogDebugProvider_Read(void *context, NetMsgDebugCountersType *snapshot)
 {
     RuntimeChecksDiagnosticsType diagnostics;
     CanAbsFdcanHealthStatsType can1_health = {0U};

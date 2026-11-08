@@ -17,7 +17,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
-#include "fs_custom.h"
+#include "NetMsgSnapshot.h"
 #include "ErrorRecorder.h"
 #include "SdTypes.h"
 #include "UpdateIngestPipeline.h"
@@ -111,13 +111,11 @@ uint8_t EthAppPort_GetCanAbsHwRxFifoHighWaterCan1(uint32_t *frames);
 uint8_t EthAppPort_GetCanAbsHwRxFifoHighWaterCan2(uint32_t *frames);
 uint8_t EthAppPort_GetCanAbsHwRxFifoCapacity(uint32_t *frames);
 uint8_t
-EthAppPort_GetStaticTxReplayStatsCan1(FsCustomStaticTxReplayStatsType *stats);
+EthAppPort_GetStaticTxReplayStatsCan1(NetMsgStaticTxReplayStatsType *stats);
 uint8_t
-EthAppPort_GetStaticTxReplayStatsCan2(FsCustomStaticTxReplayStatsType *stats);
-uint8_t EthAppPort_GetCanAbsFdcanHealthCan1(FsCustomFdcanHealthStatsType *stats
-);
-uint8_t EthAppPort_GetCanAbsFdcanHealthCan2(FsCustomFdcanHealthStatsType *stats
-);
+EthAppPort_GetStaticTxReplayStatsCan2(NetMsgStaticTxReplayStatsType *stats);
+uint8_t EthAppPort_GetCanAbsFdcanHealthCan1(NetMsgFdcanHealthStatsType *stats);
+uint8_t EthAppPort_GetCanAbsFdcanHealthCan2(NetMsgFdcanHealthStatsType *stats);
 uint8_t EthAppPort_GetFdcanMsgPortHighWater(uint32_t *bytes);
 uint8_t EthAppPort_GetFdcanMsgPortCapacity(uint32_t *bytes);
 uint8_t EthAppPort_GetCanLogSdTimingMaxUs(
@@ -126,8 +124,7 @@ uint8_t EthAppPort_GetCanLogSdTimingMaxUs(
     uint32_t *store_block_us
 );
 uint8_t
-EthAppPort_GetCanLogBufferTelemetry(FsCustomCanLogBufferTelemetryType *telemetry
-);
+EthAppPort_GetCanLogBufferTelemetry(NetMsgCanLogBufferTelemetryType *telemetry);
 uint32_t EthAppPort_GetLogFileSize(void);
 uint32_t EthAppPort_GetLogFileCount(void);
 uint32_t EthAppPort_GetClusterSize(void);
