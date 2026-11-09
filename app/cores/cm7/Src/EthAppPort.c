@@ -1,6 +1,6 @@
 /* Application side of EthAppPort.h. Messages from the network side
- * (EthAppPortNet.c) are handled in EthAppPort_Process(); the functions below
- * forward directly to the application. */
+ * (EthAppPortNet.c) are handled in EthAppPort_Process(), which also publishes
+ * the snapshot; the other functions forward directly to the application. */
 
 #include "EthAppPort.h"
 
@@ -9,6 +9,7 @@
 
 #include "CanAbs.h"
 #include "CanLogManager.h"
+#include "ErrorRecorder.h"
 #include "FileHandler.h"
 #include "MmcAdapter.h"
 #include "NetMsg.h"
@@ -18,6 +19,20 @@
 #include "fdcan_msg_port.h"
 #include "WebInterface.h"
 #include "http_cgi_ssi.h"
+#include "stm32h7xx_hal.h"
+
+_Static_assert(
+    NET_MSG_ERROR_FILE_LENGTH == ERRORCONTEXT_FILE_NAME_LENGTH,
+    "error entry layout"
+);
+_Static_assert(
+    NET_MSG_ERROR_FUNCTION_LENGTH == ERRORCONTEXT_FUNCTION_NAME_LENGTH,
+    "error entry layout"
+);
+_Static_assert(
+    NET_MSG_ERROR_RECENT_COUNT == ERROR_RECORDER_RECENT_COUNT,
+    "error entry layout"
+);
 
 static FatFsDeviceType LogReadFileDevice;
 
@@ -38,20 +53,6 @@ int EthAppPort_GetSetting(int iIndex, char *pcInsert, int iInsertLen)
 }
 
 /* --- Firmware update ---------------------------------------------------- */
-
-void EthAppPort_GetFirmwareVerifyStatus(
-    uint8_t *state,
-    uint32_t *processed,
-    uint32_t *total
-)
-{
-    WebInterface_GetFirmwareVerifyStatusHook(state, processed, total);
-}
-
-uint8_t EthAppPort_IsFirmwareVerified(void)
-{
-    return WebInterface_IsFirmwareVerifiedHook();
-}
 
 void EthAppPort_RequestPrepareFirmwareUpload(void)
 {
@@ -87,7 +88,80 @@ EthAppPort_FwIngestAbort(UpdateIngestPipelineContextType *context)
     return UpdateIngestPipeline_Abort(context);
 }
 
-/* --- Telemetry ---------------------------------------------------------- */
+/* --- Snapshot ----------------------------------------------------------- */
+
+/* Reading the buffer telemetry restarts its *_since_status window, but most
+ * snapshots are never shown. So the windows read since the last /logger/status
+ * response are merged here; each snapshot covers the whole time since then. */
+static NetMsgCanLogBufferTelemetryType StatusWindow;
+static bool StatusWindowOpen;
+
+static NetMsgStateType PublishedState;
+static uint32_t PublishedTick;
+
+static uint32_t EthAppPort_Min(uint32_t a, uint32_t b)
+{
+    return (a < b) ? a : b;
+}
+
+static uint32_t EthAppPort_Max(uint32_t a, uint32_t b)
+{
+    return (a > b) ? a : b;
+}
+
+/* Extends the open window by latest, the window just read; latest becomes the
+ * merged one. The other fields of latest are current values and stay. */
+static void
+EthAppPort_ExtendStatusWindow(NetMsgCanLogBufferTelemetryType *latest)
+{
+    if (StatusWindowOpen)
+    {
+        const NetMsgCanLogBufferTelemetryType *open = &StatusWindow;
+        uint32_t written = open->sd_blocks_written_since_status
+                           + latest->sd_blocks_written_since_status;
+
+        if (written > 0U)
+        {
+            latest->sd_store_block_avg_since_status_us =
+                (uint32_t)((((uint64_t)open->sd_store_block_avg_since_status_us
+                             * open->sd_blocks_written_since_status)
+                            + ((uint64_t
+                               )latest->sd_store_block_avg_since_status_us
+                               * latest->sd_blocks_written_since_status))
+                           / written);
+        }
+        latest->sd_blocks_written_since_status = written;
+        latest->rb1_bytes_min_since_status     = EthAppPort_Min(
+            open->rb1_bytes_min_since_status,
+            latest->rb1_bytes_min_since_status
+        );
+        latest->rb1_bytes_max_since_status = EthAppPort_Max(
+            open->rb1_bytes_max_since_status,
+            latest->rb1_bytes_max_since_status
+        );
+        latest->sd_write_max_since_status_us = EthAppPort_Max(
+            open->sd_write_max_since_status_us,
+            latest->sd_write_max_since_status_us
+        );
+        latest->sd_sync_max_since_status_us = EthAppPort_Max(
+            open->sd_sync_max_since_status_us,
+            latest->sd_sync_max_since_status_us
+        );
+        latest->sd_store_block_max_since_status_us = EthAppPort_Max(
+            open->sd_store_block_max_since_status_us,
+            latest->sd_store_block_max_since_status_us
+        );
+        latest->sd_block_attempts_since_status +=
+            open->sd_block_attempts_since_status;
+        latest->sd_block_errors_since_status +=
+            open->sd_block_errors_since_status;
+        latest->sd_sync_skipped_since_status +=
+            open->sd_sync_skipped_since_status;
+    }
+
+    StatusWindow     = *latest;
+    StatusWindowOpen = true;
+}
 
 /* The web types are filled field by field, so they do not depend on the
  * application types. */
@@ -163,235 +237,85 @@ static void EthAppPort_CopyFdcanHealth(
     dst->bus_off_events          = src->bus_off_events;
 }
 
-/* 0 = OK, as the port's getters report it. */
-static uint8_t EthAppPort_CanLogStatus(CanLogResult result)
+static void EthAppPort_ReadState(NetMsgStateType *state)
 {
-    if (CAN_LOG_OK != result)
-    {
-        return 1U;
-    }
+    uint32_t verify_processed;
+    uint32_t verify_total;
+    bool tracer_running = true;
+    bool frames_lost    = false;
+    bool prealloc_error = false;
 
-    return 0U;
-}
+    memset(state, 0, sizeof(*state));
 
-uint8_t EthAppPort_GetCanLogHeadIndex(uint32_t *index)
-{
-    return EthAppPort_CanLogStatus(appCanLogGetFileHeadIndex(index));
-}
-
-uint8_t EthAppPort_GetCanLogTailIndex(uint32_t *index)
-{
-    return EthAppPort_CanLogStatus(appCanLogGetFileTailIndex(index));
-}
-
-uint8_t EthAppPort_GetCanLogCapacity(uint32_t *capacity)
-{
-    *capacity = appCanLogGetLogFileCount();
-    return 0U;
-}
-
-uint8_t EthAppPort_GetCanLogFrameCount(uint64_t *count)
-{
-    return EthAppPort_CanLogStatus(appCanLogGetFrameCount(count));
-}
-
-uint8_t EthAppPort_IsTracerRunning(uint8_t *running)
-{
-    bool tracer_running;
-
+    (void)appCanLogGetFileHeadIndex(&state->log_head_index);
+    (void)appCanLogGetFileTailIndex(&state->log_tail_index);
+    state->log_capacity   = appCanLogGetLogFileCount();
+    state->log_file_size  = appCanLogGetLogFileSize();
+    state->log_file_count = appCanLogGetLogFileCount();
+    state->cluster_size   = appCanLogGetClusterSize();
+    /* Unknown counts as running: the IAP pages then refuse. */
     if (CAN_LOG_OK != appCanLogIsTracerRunning(&tracer_running))
     {
-        return 1U;
+        tracer_running = true;
     }
-
-    *running = tracer_running ? 1U : 0U;
-    return 0U;
+    (void)appCanLogIsAnyFrameLost(&frames_lost);
+    (void)appCanLogHasPreallocError(&prealloc_error);
+    state->tracer_running = tracer_running ? 1U : 0U;
+    state->frames_lost    = frames_lost ? 1U : 0U;
+    state->prealloc_error = prealloc_error ? 1U : 0U;
+    WebInterface_GetFirmwareVerifyStatusHook(
+        &state->fw_verify_state,
+        &verify_processed,
+        &verify_total
+    );
+    state->fw_verified = WebInterface_IsFirmwareVerifiedHook();
 }
 
-_Bool EthAppPort_IsAnyFrameLostFlag(void)
-{
-    bool lost = false;
-
-    (void)appCanLogIsAnyFrameLost(&lost);
-    return lost;
-}
-
-uint8_t EthAppPort_GetPreallocErrorFlag(uint8_t *flag)
-{
-    bool error;
-
-    if (CAN_LOG_OK != appCanLogHasPreallocError(&error))
-    {
-        return 1U;
-    }
-
-    *flag = error ? 1U : 0U;
-    return 0U;
-}
-
-uint8_t EthAppPort_GetBusloadCan1(float *busload)
-{
-    return EthAppPort_CanLogStatus(appCanLogGetBusloadCan1(busload));
-}
-
-uint8_t EthAppPort_GetBusloadCan2(float *busload)
-{
-    return EthAppPort_CanLogStatus(appCanLogGetBusloadCan2(busload));
-}
-
-uint8_t EthAppPort_GetCanAbsRxHighWaterCan1(uint32_t *frames)
-{
-    return CanAbs_GetRxHighWater_Can1(frames);
-}
-
-uint8_t EthAppPort_GetCanAbsRxHighWaterCan2(uint32_t *frames)
-{
-    return CanAbs_GetRxHighWater_Can2(frames);
-}
-
-uint8_t EthAppPort_GetCanAbsRxCapacity(uint32_t *frames)
-{
-    *frames = CanAbs_GetRxBufferCapacity();
-    return 0U;
-}
-
-uint8_t EthAppPort_GetCanAbsHwRxFifoHighWaterCan1(uint32_t *frames)
-{
-    return CanAbs_GetHwRxFifoHighWater_Can1(frames);
-}
-
-uint8_t EthAppPort_GetCanAbsHwRxFifoHighWaterCan2(uint32_t *frames)
-{
-    return CanAbs_GetHwRxFifoHighWater_Can2(frames);
-}
-
-uint8_t EthAppPort_GetCanAbsHwRxFifoCapacity(uint32_t *frames)
-{
-    *frames = CanAbs_GetHwRxFifoCapacity();
-    return 0U;
-}
-
-uint8_t
-EthAppPort_GetStaticTxReplayStatsCan1(NetMsgStaticTxReplayStatsType *stats)
-{
-    FdcanStaticTxReplayStatsType tx_replay;
-
-    if (0U != CanAbs_GetStaticTxReplayStats_Can1(&tx_replay))
-    {
-        return 1U;
-    }
-
-    EthAppPort_CopyTxReplayStats(stats, &tx_replay);
-    return 0U;
-}
-
-uint8_t
-EthAppPort_GetStaticTxReplayStatsCan2(NetMsgStaticTxReplayStatsType *stats)
-{
-    FdcanStaticTxReplayStatsType tx_replay;
-
-    if (0U != CanAbs_GetStaticTxReplayStats_Can2(&tx_replay))
-    {
-        return 1U;
-    }
-
-    EthAppPort_CopyTxReplayStats(stats, &tx_replay);
-    return 0U;
-}
-
-uint8_t EthAppPort_GetCanAbsFdcanHealthCan1(NetMsgFdcanHealthStatsType *stats)
-{
-    CanAbsFdcanHealthStatsType health;
-
-    if (0U != CanAbs_GetFdcanHealth_Can1(&health))
-    {
-        return 1U;
-    }
-
-    EthAppPort_CopyFdcanHealth(stats, &health);
-    return 0U;
-}
-
-uint8_t EthAppPort_GetCanAbsFdcanHealthCan2(NetMsgFdcanHealthStatsType *stats)
-{
-    CanAbsFdcanHealthStatsType health;
-
-    if (0U != CanAbs_GetFdcanHealth_Can2(&health))
-    {
-        return 1U;
-    }
-
-    EthAppPort_CopyFdcanHealth(stats, &health);
-    return 0U;
-}
-
-uint8_t EthAppPort_GetFdcanMsgPortHighWater(uint32_t *bytes)
-{
-    return fdcan_msg_port_get_highwater_bytes(bytes);
-}
-
-uint8_t EthAppPort_GetFdcanMsgPortCapacity(uint32_t *bytes)
-{
-    *bytes = fdcan_msg_port_get_capacity_bytes();
-    return 0U;
-}
-
-uint8_t EthAppPort_GetCanLogSdTimingMaxUs(
-    uint32_t *write_us,
-    uint32_t *sync_us,
-    uint32_t *store_block_us
+static void EthAppPort_CopyErrorEntry(
+    NetMsgErrorEntryType *dst,
+    const ErrorRecorderEntryType *src
 )
 {
-    return EthAppPort_CanLogStatus(
-        appCanLogGetSdTimingMaxUs(write_us, sync_us, store_block_us)
-    );
+    dst->sequence = src->sequence;
+    dst->id       = src->context.id;
+    dst->code     = src->context.code;
+    dst->arg0     = src->context.arg0;
+    dst->arg1     = src->context.arg1;
+    dst->line     = src->context.line;
+    memcpy(dst->file, src->context.file, sizeof(dst->file));
+    memcpy(dst->function, src->context.function, sizeof(dst->function));
 }
 
-uint8_t
-EthAppPort_GetCanLogBufferTelemetry(NetMsgCanLogBufferTelemetryType *telemetry)
+static uint8_t EthAppPort_ReadErrors(NetMsgErrorSnapshotType *errors)
 {
-    CanLogBufferTelemetryType buffer;
+    ErrorRecorderSnapshotType recorder;
 
-    if (CAN_LOG_OK != appCanLogReadBufferTelemetry(&buffer))
+    if (0U != ErrorRecorder_GetSnapshot(&recorder))
     {
-        return 1U;
+        return 0U;
     }
 
-    EthAppPort_CopyBufferTelemetry(telemetry, &buffer);
-    return 0U;
+    errors->total_count       = recorder.total_count;
+    errors->overwritten_count = recorder.overwritten_count;
+    errors->first_valid       = recorder.first_valid;
+    errors->last_valid        = recorder.last_valid;
+    errors->recent_count      = recorder.recent_count;
+    EthAppPort_CopyErrorEntry(&errors->first, &recorder.first);
+    EthAppPort_CopyErrorEntry(&errors->last, &recorder.last);
+    for (uint8_t i = 0U; i < recorder.recent_count; i++)
+    {
+        EthAppPort_CopyErrorEntry(&errors->recent[i], &recorder.recent[i]);
+    }
+
+    return 1U;
 }
 
-uint32_t EthAppPort_GetLogFileSize(void)
-{
-    return appCanLogGetLogFileSize();
-}
-
-uint32_t EthAppPort_GetLogFileCount(void)
-{
-    return appCanLogGetLogFileCount();
-}
-
-uint32_t EthAppPort_GetClusterSize(void)
-{
-    return appCanLogGetClusterSize();
-}
-
-uint8_t EthAppPort_GetErrorSnapshot(ErrorRecorderSnapshotType *snapshot)
-{
-    return ErrorRecorder_GetSnapshot(snapshot);
-}
-
-EthAppPortStatusType
-EthAppPort_GetDebugCounters(NetMsgDebugCountersType *counters)
+static EthAppPortStatusType
+EthAppPort_ReadDebugCounters(NetMsgDebugCountersType *counters)
 {
     RuntimeChecksDiagnosticsType diagnostics;
     CanAbsFdcanHealthStatsType can1_health = {0U};
     CanAbsFdcanHealthStatsType can2_health = {0U};
-
-    if (NULL == counters)
-    {
-        return ETH_APP_PORT_NOT_OK;
-    }
 
     if (0U != RuntimeChecks_GetDiagnostics(&diagnostics))
     {
@@ -443,6 +367,101 @@ EthAppPort_GetDebugCounters(NetMsgDebugCountersType *counters)
     counters->can2_bus_off_events        = can2_health.bus_off_events;
 
     return ETH_APP_PORT_OK;
+}
+
+/* A getter that fails leaves its field at 0. */
+static void EthAppPort_FillSnapshot(
+    NetMsgSnapshotType *snapshot,
+    const NetMsgStateType *state
+)
+{
+    CanLogBufferTelemetryType buffer;
+    FdcanStaticTxReplayStatsType tx_replay;
+    CanAbsFdcanHealthStatsType health;
+    uint8_t verify_state;
+
+    memset(snapshot, 0, sizeof(*snapshot));
+
+    snapshot->state = *state;
+    (void)appCanLogGetFrameCount(&snapshot->frame_count);
+    (void)appCanLogGetBusloadCan1(&snapshot->busload_can1);
+    (void)appCanLogGetBusloadCan2(&snapshot->busload_can2);
+    WebInterface_GetFirmwareVerifyStatusHook(
+        &verify_state,
+        &snapshot->fw_verify_processed,
+        &snapshot->fw_verify_total
+    );
+    (void)CanAbs_GetRxHighWater_Can1(&snapshot->can_rx_highwater_can1);
+    (void)CanAbs_GetRxHighWater_Can2(&snapshot->can_rx_highwater_can2);
+    snapshot->can_rx_capacity = CanAbs_GetRxBufferCapacity();
+    (void)CanAbs_GetHwRxFifoHighWater_Can1(&snapshot->hw_rx_fifo_highwater_can1
+    );
+    (void)CanAbs_GetHwRxFifoHighWater_Can2(&snapshot->hw_rx_fifo_highwater_can2
+    );
+    snapshot->hw_rx_fifo_capacity = CanAbs_GetHwRxFifoCapacity();
+    (void)fdcan_msg_port_get_highwater_bytes(&snapshot->msg_port_highwater);
+    snapshot->msg_port_capacity = fdcan_msg_port_get_capacity_bytes();
+    (void)appCanLogGetSdTimingMaxUs(
+        &snapshot->sd_write_max_us,
+        &snapshot->sd_sync_max_us,
+        &snapshot->sd_store_block_max_us
+    );
+    if (CAN_LOG_OK == appCanLogReadBufferTelemetry(&buffer))
+    {
+        EthAppPort_CopyBufferTelemetry(&snapshot->buffer, &buffer);
+        EthAppPort_ExtendStatusWindow(&snapshot->buffer);
+    }
+    if (0U == CanAbs_GetStaticTxReplayStats_Can1(&tx_replay))
+    {
+        EthAppPort_CopyTxReplayStats(&snapshot->tx_replay_can1, &tx_replay);
+    }
+    if (0U == CanAbs_GetStaticTxReplayStats_Can2(&tx_replay))
+    {
+        EthAppPort_CopyTxReplayStats(&snapshot->tx_replay_can2, &tx_replay);
+    }
+    if (0U == CanAbs_GetFdcanHealth_Can1(&health))
+    {
+        EthAppPort_CopyFdcanHealth(&snapshot->fdcan_health_can1, &health);
+    }
+    if (0U == CanAbs_GetFdcanHealth_Can2(&health))
+    {
+        EthAppPort_CopyFdcanHealth(&snapshot->fdcan_health_can2, &health);
+    }
+    snapshot->debug_valid =
+        (ETH_APP_PORT_OK == EthAppPort_ReadDebugCounters(&snapshot->debug))
+            ? 1U
+            : 0U;
+    snapshot->errors_valid = EthAppPort_ReadErrors(&snapshot->errors);
+}
+
+/* Publishes when the discrete state changed or the period is over. */
+static void EthAppPort_PublishSnapshot(void)
+{
+    NetMsgStateType state;
+    uint32_t now = HAL_GetTick();
+    bool first   = (0U == NetMsg_SnapshotSeq());
+
+    EthAppPort_ReadState(&state);
+
+    if (!first && (0 == memcmp(&state, &PublishedState, sizeof(state)))
+        && ((now - PublishedTick) < NET_MSG_SNAPSHOT_PERIOD_MS))
+    {
+        return;
+    }
+
+    /* CanLogManager restarts the telemetry when the tracer starts. */
+    if (first
+        || ((0U != state.tracer_running)
+            && (0U == PublishedState.tracer_running)))
+    {
+        StatusWindowOpen = false;
+    }
+
+    EthAppPort_FillSnapshot(NetMsg_SnapshotNext(), &state);
+    NetMsg_SnapshotPublish();
+
+    PublishedState = state;
+    PublishedTick  = now;
 }
 
 /* --- SD card ------------------------------------------------------------ */
@@ -533,6 +552,19 @@ static void EthAppPort_HandleFrame(const ChannelFrameType *frame)
     case NET_EVT_CMD_FW_APPLY:
         WebInterface_RequestFirmwareApplyHook();
         break;
+    case NET_EVT_STATUS_WINDOW_REPORTED: {
+        NetMsgStatusWindowReportedType msg;
+
+        memcpy(&msg, frame->payload, sizeof(msg));
+        /* A newer snapshot has already extended the window beyond what the
+         * response showed: keep it, so the next response overlaps rather than
+         * misses a peak. */
+        if (msg.snapshot_seq == NetMsg_SnapshotSeq())
+        {
+            StatusWindowOpen = false;
+        }
+        break;
+    }
     case NET_EVT_SETTINGS: {
         NetMsgSettingsType msg;
 
@@ -583,4 +615,6 @@ void EthAppPort_Process(void)
         }
         EthAppPort_LogFileReadDone(status);
     }
+
+    EthAppPort_PublishSnapshot();
 }

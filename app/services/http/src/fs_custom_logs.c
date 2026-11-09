@@ -96,15 +96,23 @@ bool FsCustomLogs_RenderMeta(
     size_t *payload_size
 )
 {
+    const NetMsgSnapshotType *Snapshot = EthAppPort_GetSnapshot();
+    const NetMsgStateType *State;
     uint32_t HeadIndex;
     uint32_t TailIndex;
     uint32_t Capacity;
     uint32_t Progression;
     int DataSize;
 
-    (void)EthAppPort_GetCanLogHeadIndex(&HeadIndex);
-    (void)EthAppPort_GetCanLogTailIndex(&TailIndex);
-    (void)EthAppPort_GetCanLogCapacity(&Capacity);
+    if (NULL == Snapshot)
+    {
+        return false;
+    }
+
+    State     = &Snapshot->state;
+    HeadIndex = State->log_head_index;
+    TailIndex = State->log_tail_index;
+    Capacity  = State->log_capacity;
 
     if (HeadIndex >= TailIndex)
     {
@@ -128,7 +136,7 @@ bool FsCustomLogs_RenderMeta(
         (unsigned long int)TailIndex,
         (unsigned long int)Capacity,
         (unsigned long int)((HeadIndex + Capacity - 1) % Capacity),
-        (unsigned long int)(EthAppPort_GetLogFileSize())
+        (unsigned long int)(State->log_file_size)
     );
 
     if (DataSize < 0 || (size_t)DataSize >= buffer_size)
@@ -146,15 +154,24 @@ bool FsCustomLogs_RenderConfig(
     size_t *payload_size
 )
 {
+    const NetMsgSnapshotType *Snapshot = EthAppPort_GetSnapshot();
+    const NetMsgStateType *State;
     int DataSize;
+
+    if (NULL == Snapshot)
+    {
+        return false;
+    }
+
+    State = &Snapshot->state;
 
     DataSize = snprintf(
         buffer,
         buffer_size,
         CANLOG_CONFIG_STRING,
-        (unsigned long int)(EthAppPort_GetClusterSize()),
-        (unsigned long int)(EthAppPort_GetLogFileSize()),
-        (unsigned long int)(EthAppPort_GetLogFileCount())
+        (unsigned long int)(State->cluster_size),
+        (unsigned long int)(State->log_file_size),
+        (unsigned long int)(State->log_file_count)
     );
 
     if (DataSize < 0 || (size_t)DataSize >= buffer_size)

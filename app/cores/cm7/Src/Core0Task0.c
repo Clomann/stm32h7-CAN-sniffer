@@ -576,6 +576,9 @@ static void Core0Task0Main(void *parameters)
         SettingsHandler_Init(&AppConfig);
     }
 
+    /* First snapshot, before the first EthAbs_Poll() can serve a page. */
+    EthAppPort_Process();
+
     /* Release CanSendTask */
     CanSendTask_Notify();
 

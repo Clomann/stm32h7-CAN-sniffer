@@ -21,6 +21,8 @@ typedef uint16_t NetMsgType;
 #define NET_EVT_CMD_FW_APPLY        ((NetMsgType)5U)
 /* Settings */
 #define NET_EVT_SETTINGS ((NetMsgType)6U)
+/* Telemetry */
+#define NET_EVT_STATUS_WINDOW_REPORTED ((NetMsgType)7U)
 
 typedef struct
 {
@@ -44,9 +46,18 @@ typedef struct
     uint8_t apply;
 } NetMsgSettingsType;
 
+typedef struct
+{
+    uint32_t snapshot_seq; /* of the snapshot the response was rendered from */
+} NetMsgStatusWindowReportedType;
+
 _Static_assert(sizeof(NetMsgCmdActionType) <= CHANNEL_PAYLOAD_MAX, "size");
 _Static_assert(sizeof(NetMsgCmdFormatType) <= CHANNEL_PAYLOAD_MAX, "size");
 _Static_assert(sizeof(NetMsgSettingsType) <= CHANNEL_PAYLOAD_MAX, "size");
+_Static_assert(
+    sizeof(NetMsgStatusWindowReportedType) <= CHANNEL_PAYLOAD_MAX,
+    "size"
+);
 
 /* Network side -> application side. Only the network side sends, only the
  * application side (EthAppPort_Process) receives. */

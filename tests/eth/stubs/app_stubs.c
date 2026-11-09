@@ -160,9 +160,15 @@ CanLogResult appCanLogGetSdTimingMaxUs(
     return CAN_LOG_OK;
 }
 
+/* Like the real one: reading restarts the window. */
 CanLogResult appCanLogReadBufferTelemetry(CanLogBufferTelemetryType *telemetry)
 {
-    memset(telemetry, 0, sizeof(*telemetry));
+    *telemetry = test_app_hooks.buffer_window;
+    memset(
+        &test_app_hooks.buffer_window,
+        0,
+        sizeof(test_app_hooks.buffer_window)
+    );
     return CAN_LOG_OK;
 }
 
