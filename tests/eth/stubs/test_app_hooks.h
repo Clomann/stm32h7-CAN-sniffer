@@ -8,6 +8,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "CanLogManagerTypes.h"
+
 /* UpdateIngestPipeline_Push() keeps this many bytes for the tests. */
 #define TEST_APP_INGEST_CAPTURE_LEN (64U * 1024U)
 
@@ -39,6 +41,8 @@ typedef struct
     uint32_t log_file_size;
     uint32_t log_file_count;
     uint32_t cluster_size;
+    /* What the next read of the buffer telemetry returns; reading zeroes it. */
+    CanLogBufferTelemetryType buffer_window;
     uint64_t debug_can_rx_frames;
     uint32_t error_total_count;
 

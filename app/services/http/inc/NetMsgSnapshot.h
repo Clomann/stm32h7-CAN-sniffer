@@ -11,6 +11,10 @@
 
 #include <stdint.h>
 
+/* How often the continuous values are published. NetMsgStateType is published
+ * as soon as it changes. */
+#define NET_MSG_SNAPSHOT_PERIOD_MS 500U
+
 #define NET_MSG_ERROR_FILE_LENGTH     20U
 #define NET_MSG_ERROR_FUNCTION_LENGTH 64U
 #define NET_MSG_ERROR_RECENT_COUNT    10U
@@ -82,6 +86,8 @@ typedef struct
     uint64_t bus_off_events;
 } NetMsgFdcanHealthStatsType;
 
+/* The *_since_status fields cover the time since the last /logger/status
+ * response (EthAppPort_StatusWindowReported()). */
 typedef struct
 {
     uint32_t rb1_bytes_capacity;

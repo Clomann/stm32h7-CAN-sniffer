@@ -19,6 +19,7 @@
 
 #include "main.h"
 #include "EthAbs.h"
+#include "EthAppPort.h"
 #include "NetMsg.h"
 #include "SettingsHandler.h"
 #include "core_json.h"
@@ -165,6 +166,11 @@ void test_log_download_closed_by_the_client_cancels_the_pending_read(void);
 /* 15: debug and error pages */
 void test_logger_debug_and_errors_render_the_app_values(void);
 
+/* 16: snapshot */
+void test_snapshot_publishes_state_at_once_and_counters_after_the_period(void);
+void test_status_window_keeps_a_peak_of_a_snapshot_nobody_read(void);
+void test_status_window_restarts_after_a_response(void);
+
 /* ===== runner: one process per test ===== */
 
 static void run_isolated(UnityTestFunction func, const char *name, int line)
@@ -257,6 +263,11 @@ int main(void)
     RUN_ISOLATED(test_log_download_closed_by_the_client_cancels_the_pending_read
     );
     RUN_ISOLATED(test_logger_debug_and_errors_render_the_app_values);
+    RUN_ISOLATED(
+        test_snapshot_publishes_state_at_once_and_counters_after_the_period
+    );
+    RUN_ISOLATED(test_status_window_keeps_a_peak_of_a_snapshot_nobody_read);
+    RUN_ISOLATED(test_status_window_restarts_after_a_response);
 
     return UNITY_END();
 }
@@ -562,6 +573,8 @@ static void bring_up_for_tcp(void)
         .can2 = {.baudrate = 250000U, .mode = FDCAN_MODE_1},
     };
     (void)SettingsHandler_Init(&AppSettings);
+    /* First snapshot, as Core0Task0 publishes it before its loop. */
+    EthAppPort_Process();
 
     bring_up_with_static_ip();
     peer_announce();
@@ -1654,4 +1667,117 @@ void test_logger_debug_and_errors_render_the_app_values(void)
     ));
     TEST_ASSERT_EQUAL_UINT(200U, http_status(&errors));
     TEST_ASSERT_NOT_NULL(strstr(http_body(&errors, &body_len), "\"total\":3,"));
+}
+
+/* ===== 16: snapshot ===== */
+
+static void wait_for_publish(void)
+{
+    uint32_t seq = NetMsg_SnapshotSeq();
+
+    for (uint32_t t = 0U; (t < (2U * NET_MSG_SNAPSHOT_PERIOD_MS))
+                          && (seq == NetMsg_SnapshotSeq());
+         t++)
+    {
+        tcp_peer_run(1U);
+    }
+
+    TEST_ASSERT_NOT_EQUAL_UINT32(seq, NetMsg_SnapshotSeq());
+}
+
+void test_snapshot_publishes_state_at_once_and_counters_after_the_period(void)
+{
+    static TcpPeerType counter_stale;
+    static TcpPeerType state_changed;
+    static TcpPeerType counter_fresh;
+    uint32_t start;
+    size_t body_len;
+
+    bring_up_for_tcp();
+
+    wait_for_publish();
+    start                             = test_eth_tick();
+    test_app_hooks.canlog_frame_count = 7U;
+    http_get(&counter_stale, 50420U, "/logger/status");
+    TEST_ASSERT_TRUE((test_eth_tick() - start) < NET_MSG_SNAPSHOT_PERIOD_MS);
+    TEST_ASSERT_NOT_NULL(
+        strstr(http_body(&counter_stale, &body_len), "\"active\":false,")
+    );
+    TEST_ASSERT_NOT_NULL(
+        strstr(http_body(&counter_stale, &body_len), "\"frames_total_lo\":0,")
+    );
+
+    wait_for_publish();
+    start                         = test_eth_tick();
+    test_app_hooks.tracer_running = 1U;
+    http_get(&state_changed, 50421U, "/logger/status");
+    TEST_ASSERT_TRUE((test_eth_tick() - start) < NET_MSG_SNAPSHOT_PERIOD_MS);
+    TEST_ASSERT_NOT_NULL(
+        strstr(http_body(&state_changed, &body_len), "\"active\":true,")
+    );
+
+    test_app_hooks.canlog_frame_count = 9U;
+    tcp_peer_run(NET_MSG_SNAPSHOT_PERIOD_MS + 1U);
+    http_get(&counter_fresh, 50422U, "/logger/status");
+    TEST_ASSERT_NOT_NULL(
+        strstr(http_body(&counter_fresh, &body_len), "\"frames_total_lo\":9,")
+    );
+}
+
+/* Reading the buffer telemetry restarts its window, and a publish reads it.
+ * Windows nobody saw must still reach the next /logger/status. */
+void test_status_window_keeps_a_peak_of_a_snapshot_nobody_read(void)
+{
+    static TcpPeerType conn;
+    const char *body;
+    size_t body_len;
+
+    bring_up_for_tcp();
+
+    test_app_hooks.buffer_window.rb1_bytes_max_since_status         = 900U;
+    test_app_hooks.buffer_window.sd_block_attempts_since_status     = 3U;
+    test_app_hooks.buffer_window.sd_blocks_written_since_status     = 2U;
+    test_app_hooks.buffer_window.sd_store_block_avg_since_status_us = 100U;
+    wait_for_publish();
+
+    test_app_hooks.buffer_window.rb1_bytes_max_since_status         = 100U;
+    test_app_hooks.buffer_window.sd_block_attempts_since_status     = 1U;
+    test_app_hooks.buffer_window.sd_blocks_written_since_status     = 2U;
+    test_app_hooks.buffer_window.sd_store_block_avg_since_status_us = 200U;
+    wait_for_publish();
+
+    http_get(&conn, 50423U, "/logger/status");
+
+    body = http_body(&conn, &body_len);
+    TEST_ASSERT_NOT_NULL(strstr(body, "\"rb1_bytes_max_since_status\":900,"));
+    TEST_ASSERT_NOT_NULL(strstr(body, "\"sd_block_attempts_since_status\":4,"));
+    TEST_ASSERT_NOT_NULL(strstr(body, "\"sd_blocks_written_since_status\":4,"));
+    TEST_ASSERT_NOT_NULL(
+        strstr(body, "\"sd_store_block_avg_since_status_us\":150,")
+    );
+}
+
+void test_status_window_restarts_after_a_response(void)
+{
+    static TcpPeerType first;
+    static TcpPeerType second;
+    size_t body_len;
+
+    bring_up_for_tcp();
+
+    test_app_hooks.buffer_window.rb1_bytes_max_since_status = 900U;
+    wait_for_publish();
+    http_get(&first, 50424U, "/logger/status");
+    TEST_ASSERT_NOT_NULL(strstr(
+        http_body(&first, &body_len),
+        "\"rb1_bytes_max_since_status\":900,"
+    ));
+
+    test_app_hooks.buffer_window.rb1_bytes_max_since_status = 500U;
+    wait_for_publish();
+    http_get(&second, 50425U, "/logger/status");
+    TEST_ASSERT_NOT_NULL(strstr(
+        http_body(&second, &body_len),
+        "\"rb1_bytes_max_since_status\":500,"
+    ));
 }

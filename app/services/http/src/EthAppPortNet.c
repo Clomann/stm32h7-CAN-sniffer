@@ -1,14 +1,22 @@
 /* Network side of EthAppPort.h: the port functions that are messages. Each
  * one encodes its arguments into a NetMsg and sends it to the application
  * side, which handles it in EthAppPort_Process(). The other port functions
- * are direct calls in app/cores/cm7/Src/EthAppPort.c. */
+ * are direct calls in app/cores/cm7/Src/EthAppPort.c, except the snapshot, which
+ * is read here. */
 
 #include "EthAppPort.h"
 
 #include "NetMsg.h"
+#include "memory_sections.h"
 
 /* Events lost to a full channel; read with the debugger. */
 static uint32_t EventsDropped;
+
+/* The web side's copy of the snapshot: too big for the stack of the task that
+ * renders from it. RAM_D2 is full and the copy is CPU-only, so it lives in
+ * DTCM. Not zero-initialised (NOLOAD), filled by EthAppPort_GetSnapshot(). */
+static NetMsgSnapshotType LatestSnapshot RAM_DTC_SECTION;
+static uint32_t LatestSnapshotSeq;
 
 static void
 EthAppPortNet_SendEvent(uint16_t type, const void *payload, uint16_t len)
@@ -80,4 +88,19 @@ void EthAppPort_RequestFirmwareVerify(void)
 void EthAppPort_RequestFirmwareApply(void)
 {
     EthAppPortNet_SendEvent(NET_EVT_CMD_FW_APPLY, NULL, 0U);
+}
+
+/* --- Telemetry and state ------------------------------------------------ */
+
+const NetMsgSnapshotType *EthAppPort_GetSnapshot(void)
+{
+    LatestSnapshotSeq = NetMsg_SnapshotRead(&LatestSnapshot);
+    return &LatestSnapshot;
+}
+
+void EthAppPort_StatusWindowReported(void)
+{
+    NetMsgStatusWindowReportedType msg = {.snapshot_seq = LatestSnapshotSeq};
+
+    EthAppPortNet_SendEvent(NET_EVT_STATUS_WINDOW_REPORTED, &msg, sizeof(msg));
 }

@@ -40,38 +40,28 @@ bool FsCustomIap_RenderStatus(
     size_t *payload_size
 )
 {
-    uint8_t is_logger_active      = 1u;
-    uint8_t upload_state          = HTTPD_IAP_UPLOAD_STATE_IDLE;
-    uint8_t upload_ready          = 0u;
-    uint8_t verify_state          = IAP_VERIFY_STATE_IDLE;
-    uint8_t is_verified           = 0u;
-    uint8_t apply_ready           = 0u;
-    uint8_t upload_error          = HTTPD_IAP_UPLOAD_ERROR_NONE;
-    uint8_t ingest_status         = 0u;
-    uint32_t upload_received      = 0u;
-    uint32_t upload_total         = 0u;
-    uint32_t verify_processed     = 0u;
-    uint32_t verify_total         = 0u;
-    const char *upload_state_name = "idle";
-    const char *verify_state_name = "idle";
-    const char *error_reason_name = "none";
-    int n                         = 0;
-
-    if (0 != EthAppPort_IsTracerRunning(&is_logger_active))
-    {
-        is_logger_active = 1u;
-    }
+    const NetMsgSnapshotType *snapshot = EthAppPort_GetSnapshot();
+    uint8_t is_logger_active           = snapshot->state.tracer_running;
+    uint8_t upload_state               = HTTPD_IAP_UPLOAD_STATE_IDLE;
+    uint8_t upload_ready               = 0u;
+    uint8_t verify_state               = snapshot->state.fw_verify_state;
+    uint8_t is_verified                = snapshot->state.fw_verified;
+    uint8_t apply_ready                = 0u;
+    uint8_t upload_error               = HTTPD_IAP_UPLOAD_ERROR_NONE;
+    uint8_t ingest_status              = 0u;
+    uint32_t upload_received           = 0u;
+    uint32_t upload_total              = 0u;
+    uint32_t verify_processed          = snapshot->fw_verify_processed;
+    uint32_t verify_total              = snapshot->fw_verify_total;
+    const char *upload_state_name      = "idle";
+    const char *verify_state_name      = "idle";
+    const char *error_reason_name      = "none";
+    int n                              = 0;
 
     HttpdPost_GetIapUploadState(&upload_state, &upload_received, &upload_total);
     HttpdPost_GetIapUploadError(&upload_error, &ingest_status);
     upload_ready = HttpdPost_IsIapUploadReady();
-    EthAppPort_GetFirmwareVerifyStatus(
-        &verify_state,
-        &verify_processed,
-        &verify_total
-    );
-    is_verified = EthAppPort_IsFirmwareVerified();
-    apply_ready = (is_logger_active == 0u && is_verified != 0u) ? 1u : 0u;
+    apply_ready  = (is_logger_active == 0u && is_verified != 0u) ? 1u : 0u;
 
     switch (upload_state)
     {
@@ -230,7 +220,7 @@ static void FsCustomIap_FinishPrepare(const char *ok_text, const char *reason)
 
 int FsCustomIap_OpenPrepare(struct fs_file *file, const char *name)
 {
-    uint8_t is_logger_active = 1u;
+    const NetMsgSnapshotType *snapshot;
 
     (void)name;
 
@@ -240,6 +230,12 @@ int FsCustomIap_OpenPrepare(struct fs_file *file, const char *name)
         file->len   = (int)(sizeof(IapPrepareBusy) - 1U);
         file->index = 0;
         return 1;
+    }
+
+    snapshot = EthAppPort_GetSnapshot();
+    if (NULL == snapshot)
+    {
+        return 0;
     }
 
     IapPrepare.file         = file;
@@ -255,12 +251,7 @@ int FsCustomIap_OpenPrepare(struct fs_file *file, const char *name)
     file->index      = 0;
     file->pextension = &IapPrepare;
 
-    if (0 != EthAppPort_IsTracerRunning(&is_logger_active))
-    {
-        is_logger_active = 1u;
-    }
-
-    if (0u != is_logger_active)
+    if (0u != snapshot->state.tracer_running)
     {
         FsCustomIap_FinishPrepare("false", "logger_running");
     }
@@ -348,24 +339,24 @@ bool FsCustomIap_RenderApply(
     size_t *payload_size
 )
 {
-    uint8_t is_logger_active = 1u;
-    uint8_t is_verified      = 0u;
-    const char *reason       = "internal_error";
-    const char *ok_text      = "false";
-    int n                    = 0;
+    const NetMsgSnapshotType *snapshot = EthAppPort_GetSnapshot();
+    const NetMsgStateType *state;
+    const char *reason  = "internal_error";
+    const char *ok_text = "false";
+    int n               = 0;
 
-    if (0 != EthAppPort_IsTracerRunning(&is_logger_active))
+    if (NULL == snapshot)
     {
-        is_logger_active = 1u;
+        return false;
     }
 
-    is_verified = EthAppPort_IsFirmwareVerified();
+    state = &snapshot->state;
 
-    if (0u != is_logger_active)
+    if (0u != state->tracer_running)
     {
         reason = "logger_running";
     }
-    else if (0u == is_verified)
+    else if (0u == state->fw_verified)
     {
         reason = "image_not_verified";
     }

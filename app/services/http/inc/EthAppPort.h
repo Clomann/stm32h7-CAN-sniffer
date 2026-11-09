@@ -8,7 +8,8 @@
  * Commands and settings are NetMsg events over a Channel (network side:
  * EthAppPortNet.c);
  * the application side (app/cores/cm7/Src/EthAppPort.c) handles them and
- * implements the other functions directly.
+ * implements the other functions directly. Telemetry and state are read from
+ * the snapshot the application side publishes.
  *
  * Requests (EthAppPort_Request*) only queue work. The application completes
  * them later from EthAppPort_Process() by calling the matching *Done
@@ -18,7 +19,6 @@
 #include <stdint.h>
 
 #include "NetMsgSnapshot.h"
-#include "ErrorRecorder.h"
 #include "SdTypes.h"
 #include "UpdateIngestPipeline.h"
 
@@ -65,12 +65,6 @@ int EthAppPort_GetSetting(int iIndex, char *pcInsert, int iInsertLen);
 
 void EthAppPort_ResetFirmwareVerify(void);
 void EthAppPort_RequestFirmwareVerify(void);
-void EthAppPort_GetFirmwareVerifyStatus(
-    uint8_t *state,
-    uint32_t *processed,
-    uint32_t *total
-);
-uint8_t EthAppPort_IsFirmwareVerified(void);
 void EthAppPort_RequestFirmwareApply(void);
 
 /* Erases the upload slot; completes with EthAppPort_PrepareFirmwareUploadDone
@@ -93,45 +87,17 @@ EthAppPort_FwIngestFinish(UpdateIngestPipelineContextType *context);
 UpdateIngestPipelineStatusType
 EthAppPort_FwIngestAbort(UpdateIngestPipelineContextType *context);
 
-/* --- Telemetry (CanLogManager, ErrorRecorder) --------------------------- */
+/* --- Telemetry and state (snapshot) ------------------------------------- */
 
-uint8_t EthAppPort_GetCanLogHeadIndex(uint32_t *index);
-uint8_t EthAppPort_GetCanLogTailIndex(uint32_t *index);
-uint8_t EthAppPort_GetCanLogCapacity(uint32_t *capacity);
-uint8_t EthAppPort_GetCanLogFrameCount(uint64_t *count);
-uint8_t EthAppPort_IsTracerRunning(uint8_t *running);
-_Bool EthAppPort_IsAnyFrameLostFlag(void);
-uint8_t EthAppPort_GetPreallocErrorFlag(uint8_t *flag);
-uint8_t EthAppPort_GetBusloadCan1(float *busload);
-uint8_t EthAppPort_GetBusloadCan2(float *busload);
-uint8_t EthAppPort_GetCanAbsRxHighWaterCan1(uint32_t *frames);
-uint8_t EthAppPort_GetCanAbsRxHighWaterCan2(uint32_t *frames);
-uint8_t EthAppPort_GetCanAbsRxCapacity(uint32_t *frames);
-uint8_t EthAppPort_GetCanAbsHwRxFifoHighWaterCan1(uint32_t *frames);
-uint8_t EthAppPort_GetCanAbsHwRxFifoHighWaterCan2(uint32_t *frames);
-uint8_t EthAppPort_GetCanAbsHwRxFifoCapacity(uint32_t *frames);
-uint8_t
-EthAppPort_GetStaticTxReplayStatsCan1(NetMsgStaticTxReplayStatsType *stats);
-uint8_t
-EthAppPort_GetStaticTxReplayStatsCan2(NetMsgStaticTxReplayStatsType *stats);
-uint8_t EthAppPort_GetCanAbsFdcanHealthCan1(NetMsgFdcanHealthStatsType *stats);
-uint8_t EthAppPort_GetCanAbsFdcanHealthCan2(NetMsgFdcanHealthStatsType *stats);
-uint8_t EthAppPort_GetFdcanMsgPortHighWater(uint32_t *bytes);
-uint8_t EthAppPort_GetFdcanMsgPortCapacity(uint32_t *bytes);
-uint8_t EthAppPort_GetCanLogSdTimingMaxUs(
-    uint32_t *write_us,
-    uint32_t *sync_us,
-    uint32_t *store_block_us
-);
-uint8_t
-EthAppPort_GetCanLogBufferTelemetry(NetMsgCanLogBufferTelemetryType *telemetry);
-uint32_t EthAppPort_GetLogFileSize(void);
-uint32_t EthAppPort_GetLogFileCount(void);
-uint32_t EthAppPort_GetClusterSize(void);
-uint8_t EthAppPort_GetErrorSnapshot(ErrorRecorderSnapshotType *snapshot);
-/* ETH_APP_PORT_OK: counters is filled. */
-EthAppPortStatusType
-EthAppPort_GetDebugCounters(NetMsgDebugCountersType *counters);
+/* The latest snapshot. NetMsgStateType is current as of the application side's
+ * last EthAppPort_Process(), the rest at most NET_MSG_SNAPSHOT_PERIOD_MS old.
+ * Network side only; the copy stays valid until the next call. */
+const NetMsgSnapshotType *EthAppPort_GetSnapshot(void);
+
+/* A /logger/status response showed the buffer telemetry of the snapshot read
+ * last: the next *_since_status window starts after that snapshot. An event,
+ * like the commands; if it gets lost, the next response covers both windows. */
+void EthAppPort_StatusWindowReported(void);
 
 /* --- SD card (MmcAdapter, FileHandler) ---------------------------------- */
 
