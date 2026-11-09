@@ -76,8 +76,6 @@ app/services/iap/ingest/UpdateIngestRegistry.c
 app/services/iap/ingest/UpdateIngestRegistry.h
 app/services/logging/CanLogBuffer.c
 app/services/logging/CanLogBuffer.h
-app/services/logging/CanLogDebugProvider.c
-app/services/logging/CanLogDebugProvider.h
 app/services/logging/CanLogManager.c
 app/services/logging/CanLogManager.h
 app/services/logging/CanLogManagerTypes.h

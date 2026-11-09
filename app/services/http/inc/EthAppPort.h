@@ -129,6 +129,9 @@ uint32_t EthAppPort_GetLogFileSize(void);
 uint32_t EthAppPort_GetLogFileCount(void);
 uint32_t EthAppPort_GetClusterSize(void);
 uint8_t EthAppPort_GetErrorSnapshot(ErrorRecorderSnapshotType *snapshot);
+/* ETH_APP_PORT_OK: counters is filled. */
+EthAppPortStatusType
+EthAppPort_GetDebugCounters(NetMsgDebugCountersType *counters);
 
 /* --- SD card (MmcAdapter, FileHandler) ---------------------------------- */
 

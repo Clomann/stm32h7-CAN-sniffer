@@ -162,6 +162,9 @@ void test_iap_apply_requests_a_reboot_for_a_verified_image(void);
 void test_iap_prepare_waits_for_a_late_reply_and_others_are_served(void);
 void test_log_download_closed_by_the_client_cancels_the_pending_read(void);
 
+/* 15: debug and error pages */
+void test_logger_debug_and_errors_render_the_app_values(void);
+
 /* ===== runner: one process per test ===== */
 
 static void run_isolated(UnityTestFunction func, const char *name, int line)
@@ -253,6 +256,7 @@ int main(void)
     RUN_ISOLATED(test_iap_prepare_waits_for_a_late_reply_and_others_are_served);
     RUN_ISOLATED(test_log_download_closed_by_the_client_cancels_the_pending_read
     );
+    RUN_ISOLATED(test_logger_debug_and_errors_render_the_app_values);
 
     return UNITY_END();
 }
@@ -1626,4 +1630,28 @@ void test_log_download_closed_by_the_client_cancels_the_pending_read(void)
 
     TEST_ASSERT_EQUAL_UINT32(0U, test_app_hooks.log_file_read_calls);
     TEST_ASSERT_EQUAL_UINT32(1U, test_app_hooks.log_file_close_calls);
+}
+
+/* ===== 15: debug and error pages ===== */
+
+void test_logger_debug_and_errors_render_the_app_values(void)
+{
+    static TcpPeerType debug;
+    static TcpPeerType errors;
+    size_t body_len;
+
+    test_app_hooks.debug_can_rx_frames = (5ULL << 32) | 7U;
+    test_app_hooks.error_total_count   = 3U;
+
+    bring_up_for_tcp();
+    http_get(&debug, 50428U, "/logger/debug");
+    http_get(&errors, 50429U, "/logger/errors");
+
+    TEST_ASSERT_EQUAL_UINT(200U, http_status(&debug));
+    TEST_ASSERT_NOT_NULL(strstr(
+        http_body(&debug, &body_len),
+        "\"can_rx_frames_hi\":5,\"can_rx_frames_lo\":7,"
+    ));
+    TEST_ASSERT_EQUAL_UINT(200U, http_status(&errors));
+    TEST_ASSERT_NOT_NULL(strstr(http_body(&errors, &body_len), "\"total\":3,"));
 }

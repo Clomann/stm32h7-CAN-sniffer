@@ -39,6 +39,8 @@ typedef struct
     uint32_t log_file_size;
     uint32_t log_file_count;
     uint32_t cluster_size;
+    uint64_t debug_can_rx_frames;
+    uint32_t error_total_count;
 
     /* Firmware ingest (UpdateIngestPipeline.c) */
     uint32_t ingest_begin_calls;

@@ -93,19 +93,6 @@
 #define CANLOG_DEBUG_ERROR_STRING                                              \
     "{\"error_reason\":\"%s\",\"payload_size\":%lu,\"max_size\":%lu}"
 
-static FsCustomDebugProviderType DebugProvider = {0};
-
-uint8_t FsCustom_SetDebugProvider(const FsCustomDebugProviderType *provider)
-{
-    if ((NULL == provider) || (NULL == provider->read))
-    {
-        return 1U;
-    }
-
-    DebugProvider = *provider;
-    return 0U;
-}
-
 static bool FsCustom_AppendErrorEntry(
     char *buffer,
     size_t buffer_size,
@@ -493,8 +480,7 @@ bool FsCustomLogger_RenderDebug(
     NetMsgDebugCountersType Snapshot;
     int n = 0;
 
-    if ((NULL == DebugProvider.read)
-        || (0U != DebugProvider.read(DebugProvider.context, &Snapshot)))
+    if (ETH_APP_PORT_OK != EthAppPort_GetDebugCounters(&Snapshot))
     {
         return false;
     }

@@ -2,21 +2,6 @@
 
 #include <stdint.h>
 
-#include "NetMsgSnapshot.h"
-
-typedef uint8_t (*FsCustomDebugProviderReadFn)(
-    void *context,
-    NetMsgDebugCountersType *snapshot
-);
-
-typedef struct
-{
-    void *context;
-    FsCustomDebugProviderReadFn read;
-} FsCustomDebugProviderType;
-
-uint8_t FsCustom_SetDebugProvider(const FsCustomDebugProviderType *provider);
-
 /* lwIP httpd custom-file hooks.
  * Defined in fs_custom.c and called from lwIP's own fs.c, so these must keep
  * external linkage. The vendored lwIP copy under libs/STM32_HAL is too old to
