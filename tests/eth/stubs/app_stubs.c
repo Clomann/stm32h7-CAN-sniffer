@@ -2,13 +2,13 @@
  * Link-time replacements for the application functions that EthAppPort.c
  * (linked into the test) calls: WebInterface hooks, CanLogManager, CanAbs and
  * FDCAN message port telemetry, the IAP ingest pipeline, FatFS log access, the
- * SD card adapter and the ErrorRecorder. Calls are recorded in test_app_hooks; values are
+ * SD card adapter, the ErrorRecorder and the RuntimeChecks diagnostics. Calls are
+ * recorded in test_app_hooks; values are
  * canned. Settings go to the real SettingsHandler.c.
  */
 #include <stdio.h>
 #include <string.h>
 
-#include "fs_custom.h"
 #include "WebInterface.h"
 #include "SettingsHandler.h"
 #include "CanAbs.h"
@@ -16,6 +16,7 @@
 #include "ErrorRecorder.h"
 #include "FileHandler.h"
 #include "MmcAdapter.h"
+#include "RuntimeChecks.h"
 #include "UpdateIngestPipeline.h"
 #include "fdcan_msg_port.h"
 
@@ -165,6 +166,13 @@ CanLogResult appCanLogReadBufferTelemetry(CanLogBufferTelemetryType *telemetry)
     return CAN_LOG_OK;
 }
 
+uint8_t RuntimeChecks_GetDiagnostics(RuntimeChecksDiagnosticsType *diagnostics)
+{
+    memset(diagnostics, 0, sizeof(*diagnostics));
+    diagnostics->can_abs_frame_count = test_app_hooks.debug_can_rx_frames;
+    return 0U;
+}
+
 uint32_t appCanLogGetLogFileSize(void)
 {
     return test_app_hooks.log_file_size;
@@ -256,6 +264,7 @@ uint32_t fdcan_msg_port_get_capacity_bytes(void)
 uint8_t ErrorRecorder_GetSnapshot(ErrorRecorderSnapshotType *snapshot)
 {
     memset(snapshot, 0, sizeof(*snapshot));
+    snapshot->total_count = test_app_hooks.error_total_count;
     return 0U;
 }
 

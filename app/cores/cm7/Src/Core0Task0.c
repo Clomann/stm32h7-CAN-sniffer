@@ -22,7 +22,6 @@
 #include "SettingsHandler.h"
 #include "CanAbs.h"
 #include "fdcan.h"
-#include "fs_custom.h"
 #include "timer.h"
 #include "DiskIoFacade.h"
 #include "gpio.h"
@@ -37,7 +36,6 @@
 
 #include "SettingsHandler.h"
 #include "ConfigManager.h"
-#include "CanLogDebugProvider.h"
 #include "CanLogManager.h"
 #include "CanCtrl.h"
 #include "WebInterface.h"
@@ -532,7 +530,6 @@ static void Core0Task0Main(void *parameters)
         &AppCtrlData.commitLog
     );
     appCanLogHandlerInit(AppCtrlData.Log);
-    CanLogDebugProvider_Register();
     Core0Task1_SetCanLogHandle(AppCtrlData.Log);
 
     GPIO_Mco1_Init();

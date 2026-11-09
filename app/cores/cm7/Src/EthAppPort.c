@@ -12,6 +12,7 @@
 #include "FileHandler.h"
 #include "MmcAdapter.h"
 #include "NetMsg.h"
+#include "RuntimeChecks.h"
 #include "SettingsHandler.h"
 #include "diskio.h"
 #include "fdcan_msg_port.h"
@@ -378,6 +379,70 @@ uint32_t EthAppPort_GetClusterSize(void)
 uint8_t EthAppPort_GetErrorSnapshot(ErrorRecorderSnapshotType *snapshot)
 {
     return ErrorRecorder_GetSnapshot(snapshot);
+}
+
+EthAppPortStatusType
+EthAppPort_GetDebugCounters(NetMsgDebugCountersType *counters)
+{
+    RuntimeChecksDiagnosticsType diagnostics;
+    CanAbsFdcanHealthStatsType can1_health = {0U};
+    CanAbsFdcanHealthStatsType can2_health = {0U};
+
+    if (NULL == counters)
+    {
+        return ETH_APP_PORT_NOT_OK;
+    }
+
+    if (0U != RuntimeChecks_GetDiagnostics(&diagnostics))
+    {
+        return ETH_APP_PORT_NOT_OK;
+    }
+
+    (void)CanAbs_GetFdcanHealth_Can1(&can1_health);
+    (void)CanAbs_GetFdcanHealth_Can2(&can2_health);
+
+    counters->can_rx_frames         = diagnostics.can_abs_frame_count;
+    counters->can_rx_dropped_frames = diagnostics.can_abs_frame_drop_count;
+    counters->can1_rx_dropped_frames =
+        diagnostics.can_abs_can1_rx_frame_drop_count;
+    counters->can2_rx_dropped_frames =
+        diagnostics.can_abs_can2_rx_frame_drop_count;
+    counters->bridge_ingress_frames = diagnostics.can_bridge_task_frame_count;
+    counters->logger_ingress_frames = diagnostics.can_log_manager_frame_count;
+    counters->bridge_logger_backlog_frames = diagnostics.frame_delta1;
+    counters->logger_buffer_rejected_frames =
+        diagnostics.can_log_manager_frame_drop_count1;
+    counters->logger_buffer_full_frames =
+        diagnostics.can_log_manager_frame_drop_count2;
+    counters->can1_sequence_gap_frames =
+        diagnostics.can_log_manager_can1_missing_count;
+    counters->can2_sequence_gap_frames =
+        diagnostics.can_log_manager_can2_missing_count;
+    counters->can1_id_sequence_errors =
+        diagnostics.can_log_manager_can1_missing_ids_count;
+    counters->can2_id_sequence_errors =
+        diagnostics.can_log_manager_can2_missing_ids_count;
+    counters->sd_buffer_ingress_frames =
+        diagnostics.can_log_buffer_frame_count1;
+    counters->sd_buffer_egress_frames = diagnostics.can_log_buffer_frame_count2;
+    counters->sd_buffer_dropped_frames =
+        diagnostics.can_log_buffer_frame_drop_count;
+    counters->sd_blocks_written = diagnostics.can_log_buffer_block_count;
+    counters->message_port_dropped_frames =
+        diagnostics.fdcan_msg_port_frame_drop_count;
+    counters->runtime_check_error_calls  = diagnostics.error_handler_calls;
+    counters->can1_rx_fifo0_lost_events  = can1_health.rx_fifo0_lost_events;
+    counters->can2_rx_fifo0_lost_events  = can2_health.rx_fifo0_lost_events;
+    counters->can1_protocol_error_events = can1_health.protocol_error_events;
+    counters->can2_protocol_error_events = can2_health.protocol_error_events;
+    counters->can1_error_warning_events  = can1_health.error_warning_events;
+    counters->can2_error_warning_events  = can2_health.error_warning_events;
+    counters->can1_error_passive_events  = can1_health.error_passive_events;
+    counters->can2_error_passive_events  = can2_health.error_passive_events;
+    counters->can1_bus_off_events        = can1_health.bus_off_events;
+    counters->can2_bus_off_events        = can2_health.bus_off_events;
+
+    return ETH_APP_PORT_OK;
 }
 
 /* --- SD card ------------------------------------------------------------ */
