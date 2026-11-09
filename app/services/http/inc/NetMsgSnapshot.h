@@ -1,13 +1,19 @@
 #pragma once
 
-/* Telemetry types the application side fills and the web code renders. Same
- * rules as the NetMsg payloads: fixed-width integers, no pointers, no enums, no
- * bool.
+/* The snapshot: telemetry and state the application side publishes for the
+ * web code, which renders from the latest copy without calling the
+ * application. Same rules as the NetMsg payloads (no pointers, no enums, no
+ * bool), plus float, which is IEEE 754 on both cores. It does not fit a Channel
+ * frame: NetMsg.h keeps it in a double buffer of its own.
  *
  * This header has the types only, so application modules that fill them need
  * no Channel. */
 
 #include <stdint.h>
+
+#define NET_MSG_ERROR_FILE_LENGTH     20U
+#define NET_MSG_ERROR_FUNCTION_LENGTH 64U
+#define NET_MSG_ERROR_RECENT_COUNT    10U
 
 typedef struct
 {
@@ -99,3 +105,79 @@ typedef struct
     uint32_t sd_store_block_avg_since_status_us;
     uint32_t sd_sync_skipped_since_status;
 } NetMsgCanLogBufferTelemetryType;
+
+typedef struct
+{
+    uint32_t sequence;
+    uint32_t id;
+    uint32_t code;
+    uint32_t arg0;
+    uint32_t arg1;
+    uint16_t line;
+    char file[NET_MSG_ERROR_FILE_LENGTH]; /* not terminated when full */
+    char function[NET_MSG_ERROR_FUNCTION_LENGTH]; /* not terminated when full */
+} NetMsgErrorEntryType;
+
+typedef struct
+{
+    uint32_t total_count;
+    uint32_t overwritten_count;
+    uint8_t first_valid;
+    uint8_t last_valid;
+    uint8_t recent_count;
+    NetMsgErrorEntryType first;
+    NetMsgErrorEntryType last;
+    NetMsgErrorEntryType recent[NET_MSG_ERROR_RECENT_COUNT];
+} NetMsgErrorSnapshotType;
+
+/* Discrete state: a change is published at once. Compared as a whole, so it
+ * must have no padding. */
+typedef struct
+{
+    uint32_t log_head_index;
+    uint32_t log_tail_index;
+    uint32_t log_capacity;
+    uint32_t log_file_size;
+    uint32_t log_file_count;
+    uint32_t cluster_size;
+    uint8_t tracer_running;
+    uint8_t frames_lost;
+    uint8_t prealloc_error;
+    uint8_t fw_verify_state;
+    uint8_t fw_verified;
+    uint8_t reserved[3];
+} NetMsgStateType;
+
+_Static_assert(sizeof(NetMsgStateType) == 32U, "NetMsgStateType has padding");
+
+typedef struct
+{
+    NetMsgStateType state;
+
+    uint64_t frame_count;
+    float busload_can1;
+    float busload_can2;
+    uint32_t fw_verify_processed;
+    uint32_t fw_verify_total;
+    uint32_t can_rx_highwater_can1;
+    uint32_t can_rx_highwater_can2;
+    uint32_t can_rx_capacity;
+    uint32_t hw_rx_fifo_highwater_can1;
+    uint32_t hw_rx_fifo_highwater_can2;
+    uint32_t hw_rx_fifo_capacity;
+    uint32_t msg_port_highwater;
+    uint32_t msg_port_capacity;
+    uint32_t sd_write_max_us;
+    uint32_t sd_sync_max_us;
+    uint32_t sd_store_block_max_us;
+    NetMsgCanLogBufferTelemetryType buffer;
+    NetMsgStaticTxReplayStatsType tx_replay_can1;
+    NetMsgStaticTxReplayStatsType tx_replay_can2;
+    NetMsgFdcanHealthStatsType fdcan_health_can1;
+    NetMsgFdcanHealthStatsType fdcan_health_can2;
+
+    uint8_t debug_valid; /* 0 = the counters could not be read */
+    uint8_t errors_valid; /* 0 = the error recorder could not be read */
+    NetMsgDebugCountersType debug;
+    NetMsgErrorSnapshotType errors;
+} NetMsgSnapshotType;

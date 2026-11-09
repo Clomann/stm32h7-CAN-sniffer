@@ -8,6 +8,7 @@
 #include <stdint.h>
 
 #include "Channel.h"
+#include "NetMsgSnapshot.h"
 
 /* Frame types. Net -> app events are NET_EVT_*. */
 typedef uint16_t NetMsgType;
@@ -52,3 +53,18 @@ _Static_assert(sizeof(NetMsgSettingsType) <= CHANNEL_PAYLOAD_MAX, "size");
 extern ChannelType NetMsg_NetToApp;
 
 void NetMsg_Init(void);
+
+/* The snapshot, one writer (application side) and one reader (network side).
+ * The writer fills the buffer the reader is not using, then publishes it. */
+
+/* Application side: the buffer to fill; contents are undefined. Publish makes
+ * it the latest snapshot. */
+NetMsgSnapshotType *NetMsg_SnapshotNext(void);
+void NetMsg_SnapshotPublish(void);
+
+/* Number of snapshots published so far; 0 until the first one. */
+uint32_t NetMsg_SnapshotSeq(void);
+
+/* Network side: copies the latest snapshot to out and returns its sequence
+ * number. All zero while none has been published. */
+uint32_t NetMsg_SnapshotRead(NetMsgSnapshotType *out);
