@@ -170,6 +170,7 @@ void test_logger_debug_and_errors_render_the_app_values(void);
 void test_snapshot_publishes_state_at_once_and_counters_after_the_period(void);
 void test_status_window_keeps_a_peak_of_a_snapshot_nobody_read(void);
 void test_status_window_restarts_after_a_response(void);
+void test_can_page_shows_the_settings_just_posted(void);
 
 /* ===== runner: one process per test ===== */
 
@@ -268,6 +269,7 @@ int main(void)
     );
     RUN_ISOLATED(test_status_window_keeps_a_peak_of_a_snapshot_nobody_read);
     RUN_ISOLATED(test_status_window_restarts_after_a_response);
+    RUN_ISOLATED(test_can_page_shows_the_settings_just_posted);
 
     return UNITY_END();
 }
@@ -1780,4 +1782,30 @@ void test_status_window_restarts_after_a_response(void)
         http_body(&second, &body_len),
         "\"rb1_bytes_max_since_status\":500,"
     ));
+}
+
+void test_can_page_shows_the_settings_just_posted(void)
+{
+    static TcpPeerType post;
+    static TcpPeerType page;
+    static const char body[] = "baud1=500000&mode1=2&mode2=3";
+    const char *text;
+
+    bring_up_for_tcp();
+    http_post(
+        &post,
+        50426U,
+        "/can.cgi",
+        (const uint8_t *)body,
+        sizeof(body) - 1U
+    );
+    http_get(&page, 50427U, "/can.shtml");
+
+    TEST_ASSERT_EQUAL_UINT(200U, http_status(&page));
+    text = response_text(&page);
+    /* The page's dropdowns hold the same texts: look right after the tags. */
+    TEST_ASSERT_NOT_NULL(strstr(text, "<!--#baud1-->500 kbit/s"));
+    TEST_ASSERT_NOT_NULL(strstr(text, "<!--#mode1-->listen only"));
+    TEST_ASSERT_NOT_NULL(strstr(text, "<!--#baud2-->250 kbit/s"));
+    TEST_ASSERT_NOT_NULL(strstr(text, "<!--#mode2-->off"));
 }

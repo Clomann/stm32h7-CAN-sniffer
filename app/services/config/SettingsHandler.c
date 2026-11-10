@@ -3,7 +3,6 @@
 #include <stdio.h>
 
 #include "SettingsHandler.h"
-#include "http_cgi_ssi.h"
 #include "core_json.h"
 
 #define SETTINGS_HANDLER_JSON_BUFFER_SIZE 256U
@@ -35,90 +34,31 @@ void SettingsHandler_SetCan2(uint32_t baudrate, uint8_t mode)
     m_SetCan(&AppSettings->can2, baudrate, mode);
 }
 
-int http_app_get_setting(int iIndex, char *pcInsert, int iInsertLen)
+static void
+m_GetCan(const AppFcdanConfigType *can, uint32_t *baudrate, uint8_t *mode)
 {
-    //   iIndex=0 => "opt250"
-    //   iIndex=1 => "opt500"
-    //   storedBaudRate is the previously selected baud
-    switch (iIndex)
-    {
-    case 0: // "naud1"
-        if (AppSettings->can1.baudrate == 250000)
-        {
-            snprintf(pcInsert, (size_t)iInsertLen, "250 kbit/s");
-        }
-        else if (AppSettings->can1.baudrate == 500000)
-        {
-            snprintf(pcInsert, (size_t)iInsertLen, "500 kbit/s");
-        }
-        else if (AppSettings->can1.baudrate == 1000000)
-        {
-            snprintf(pcInsert, (size_t)iInsertLen, "1 Mbit/s");
-        }
-        else
-        {
-            snprintf(pcInsert, (size_t)iInsertLen, "n/a");
-        }
-        return (uint16_t)strlen(pcInsert);
-    case 1: // "mode1"
-        if (AppSettings->can1.mode == 1)
-        {
-            snprintf(pcInsert, (size_t)iInsertLen, "normal");
-        }
-        else if (AppSettings->can1.mode == 2)
-        {
-            snprintf(pcInsert, (size_t)iInsertLen, "listen only");
-        }
-        else if (AppSettings->can1.mode == 3)
-        {
-            snprintf(pcInsert, (size_t)iInsertLen, "off");
-        }
-        else
-        {
-            snprintf(pcInsert, (size_t)iInsertLen, "n/a");
-        }
-        return (uint16_t)strlen(pcInsert);
-    case 2: // "baud2"
-        if (AppSettings->can2.baudrate == 250000)
-        {
-            snprintf(pcInsert, (size_t)iInsertLen, "250 kbit/s");
-        }
-        else if (AppSettings->can2.baudrate == 500000)
-        {
-            snprintf(pcInsert, (size_t)iInsertLen, "500 kbit/s");
-        }
-        else if (AppSettings->can2.baudrate == 1000000)
-        {
-            snprintf(pcInsert, (size_t)iInsertLen, "1 Mbit/s");
-        }
-        else
-        {
-            snprintf(pcInsert, (size_t)iInsertLen, "n/a");
-        }
-        return (uint16_t)strlen(pcInsert);
-    case 3: // "mode2"
-        if (AppSettings->can2.mode == 1)
-        {
-            snprintf(pcInsert, (size_t)iInsertLen, "normal");
-        }
-        else if (AppSettings->can2.mode == 2)
-        {
-            snprintf(pcInsert, (size_t)iInsertLen, "listen only");
-        }
-        else if (AppSettings->can2.mode == 3)
-        {
-            snprintf(pcInsert, (size_t)iInsertLen, "off");
-        }
-        else
-        {
-            snprintf(pcInsert, (size_t)iInsertLen, "n/a");
-        }
-        return (uint16_t)strlen(pcInsert);
-    default:
-        break;
-    }
+    *baudrate = can->baudrate;
+    *mode     = can->mode;
+}
 
-    return 0;
+void SettingsHandler_GetCan1(uint32_t *baudrate, uint8_t *mode)
+{
+    *baudrate = 0U;
+    *mode     = 0U;
+    if (NULL != AppSettings)
+    {
+        m_GetCan(&AppSettings->can1, baudrate, mode);
+    }
+}
+
+void SettingsHandler_GetCan2(uint32_t *baudrate, uint8_t *mode)
+{
+    *baudrate = 0U;
+    *mode     = 0U;
+    if (NULL != AppSettings)
+    {
+        m_GetCan(&AppSettings->can2, baudrate, mode);
+    }
 }
 
 #define ERROR_INVALID_FORMAT    -1

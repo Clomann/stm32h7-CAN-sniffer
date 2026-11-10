@@ -37,6 +37,9 @@ uint8_t SettingsHandler_Init(AppConfigType *cfg);
  * mode of 0 keeps the current value; a change sets updated. */
 void SettingsHandler_SetCan1(uint32_t baudrate, uint8_t mode);
 void SettingsHandler_SetCan2(uint32_t baudrate, uint8_t mode);
+/* Both 0 until SettingsHandler_Init() has registered the settings. */
+void SettingsHandler_GetCan1(uint32_t *baudrate, uint8_t *mode);
+void SettingsHandler_GetCan2(uint32_t *baudrate, uint8_t *mode);
 uint8_t SettingsHandler_Poll(AppConfigType *cfg);
 int SettingsHandler_CreateJsonString(
     AppConfigType *config,

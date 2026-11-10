@@ -35,9 +35,6 @@ extern "C" {
 /* Exported functions ------------------------------------------------------- */
 void http_server_init(void);
 
-/* Shim functions ------------------------------------------------------- */
-int http_app_get_setting(int iIndex, char *pcInsert, int iInsertLen);
-
 #ifdef __cplusplus
 }
 #endif

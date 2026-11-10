@@ -146,15 +146,19 @@ typedef struct
     uint32_t log_file_size;
     uint32_t log_file_count;
     uint32_t cluster_size;
+    uint32_t can1_baudrate; /* bit/s */
+    uint32_t can2_baudrate;
+    uint8_t can1_mode; /* 1 = normal, 2 = listen only, 3 = off */
+    uint8_t can2_mode;
     uint8_t tracer_running;
     uint8_t frames_lost;
     uint8_t prealloc_error;
     uint8_t fw_verify_state;
     uint8_t fw_verified;
-    uint8_t reserved[3];
+    uint8_t reserved;
 } NetMsgStateType;
 
-_Static_assert(sizeof(NetMsgStateType) == 32U, "NetMsgStateType has padding");
+_Static_assert(sizeof(NetMsgStateType) == 40U, "NetMsgStateType has padding");
 
 typedef struct
 {

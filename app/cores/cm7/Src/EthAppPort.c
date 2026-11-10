@@ -18,7 +18,6 @@
 #include "diskio.h"
 #include "fdcan_msg_port.h"
 #include "WebInterface.h"
-#include "http_cgi_ssi.h"
 #include "stm32h7xx_hal.h"
 
 _Static_assert(
@@ -44,13 +43,6 @@ static struct
     char *log_read_data;
     uint32_t log_read_len;
 } Pending;
-
-/* --- Settings ----------------------------------------------------------- */
-
-int EthAppPort_GetSetting(int iIndex, char *pcInsert, int iInsertLen)
-{
-    return http_app_get_setting(iIndex, pcInsert, iInsertLen);
-}
 
 /* --- Firmware update ---------------------------------------------------- */
 
@@ -253,6 +245,8 @@ static void EthAppPort_ReadState(NetMsgStateType *state)
     state->log_file_size  = appCanLogGetLogFileSize();
     state->log_file_count = appCanLogGetLogFileCount();
     state->cluster_size   = appCanLogGetClusterSize();
+    SettingsHandler_GetCan1(&state->can1_baudrate, &state->can1_mode);
+    SettingsHandler_GetCan2(&state->can2_baudrate, &state->can2_mode);
     /* Unknown counts as running: the IAP pages then refuse. */
     if (CAN_LOG_OK != appCanLogIsTracerRunning(&tracer_running))
     {

@@ -15,3 +15,7 @@ void HttpdSettings_Parse(
     const char *key,
     const char *value
 );
+
+/* SSI tag text for can.shtml from the snapshot: tag 0 = baud1, 1 = mode1,
+ * 2 = baud2, 3 = mode2. Returns the inserted length. */
+int HttpdSettings_RenderTag(int tag, char *insert, int insert_len);
