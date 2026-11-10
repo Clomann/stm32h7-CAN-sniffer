@@ -1,5 +1,6 @@
 #include "httpd_settings.h"
 
+#include <stdio.h>
 #include <string.h>
 
 static uint32_t HttpdSettings_ParseBaudrate(const char *value)
@@ -84,4 +85,69 @@ void HttpdSettings_Parse(
     {
         settings->apply = 1U;
     }
+}
+
+static const char *HttpdSettings_BaudrateText(uint32_t baudrate)
+{
+    switch (baudrate)
+    {
+    case 250000U:
+        return "250 kbit/s";
+    case 500000U:
+        return "500 kbit/s";
+    case 1000000U:
+        return "1 Mbit/s";
+    default:
+        return "n/a";
+    }
+}
+
+static const char *HttpdSettings_ModeText(uint8_t mode)
+{
+    switch (mode)
+    {
+    case 1U:
+        return "normal";
+    case 2U:
+        return "listen only";
+    case 3U:
+        return "off";
+    default:
+        return "n/a";
+    }
+}
+
+int HttpdSettings_RenderTag(int tag, char *insert, int insert_len)
+{
+    const NetMsgSnapshotType *snapshot = EthAppPort_GetSnapshot();
+    const NetMsgStateType *state;
+    const char *text;
+
+    if (NULL == snapshot)
+    {
+        return 0;
+    }
+
+    state = &snapshot->state;
+
+    switch (tag)
+    {
+    case 0:
+        text = HttpdSettings_BaudrateText(state->can1_baudrate);
+        break;
+    case 1:
+        text = HttpdSettings_ModeText(state->can1_mode);
+        break;
+    case 2:
+        text = HttpdSettings_BaudrateText(state->can2_baudrate);
+        break;
+    case 3:
+        text = HttpdSettings_ModeText(state->can2_mode);
+        break;
+    default:
+        return 0;
+    }
+
+    (void)snprintf(insert, (size_t)insert_len, "%s", text);
+    return (int)strlen(insert);
 }

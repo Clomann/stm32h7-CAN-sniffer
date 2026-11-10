@@ -76,7 +76,7 @@ tCGI CGI_TAB[] = {CAN_CTL_CGI, CAN_CFG_CGI};
   */
 u16_t Handler(int iIndex, char *pcInsert, int iInsertLen)
 {
-    return (u16_t)EthAppPort_GetSetting(iIndex, pcInsert, iInsertLen);
+    return (u16_t)HttpdSettings_RenderTag(iIndex, pcInsert, iInsertLen);
 }
 
 const char *CAN_config_CGI_Handler(

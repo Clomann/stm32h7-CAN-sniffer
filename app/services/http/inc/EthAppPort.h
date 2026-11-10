@@ -58,8 +58,6 @@ typedef struct
 
 /* The settings of one /can.cgi request. An event, like the commands. */
 void EthAppPort_RequestSettings(const EthAppPortSettingsType *settings);
-/* SSI tag text for can.shtml; returns the inserted length. */
-int EthAppPort_GetSetting(int iIndex, char *pcInsert, int iInsertLen);
 
 /* --- Firmware update (Core0Task0, UpdateIngestPipeline) ----------------- */
 
