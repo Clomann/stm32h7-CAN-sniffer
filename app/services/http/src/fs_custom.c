@@ -31,7 +31,6 @@ static const char redirect_reply[] = "HTTP/1.1 303 See Other\r\n"
 #define CANLOG_STATUS_PATH        "/logger/status"
 #define CANLOG_DEBUG_PATH         "/logger/debug"
 #define ERRORRECORDER_PATH        "/logger/errors"
-#define CANLOG_POST_REDIRECT_PATH "/postredir"
 #define IAP_STATUS_PATH           "/iap/status"
 #define IAP_PREPARE_PATH          "/iap/prepare"
 #define IAP_APPLY_PATH            "/iap/apply"
@@ -146,7 +145,7 @@ static const FsCustomRouteType FsCustomRoutes[] = {
         IapApplyResultData,
         0U
     ),
-    FS_CUSTOM_ROUTE(CANLOG_POST_REDIRECT_PATH, FsCustom_OpenPostRedirect),
+    FS_CUSTOM_ROUTE(FS_CUSTOM_REDIRECT_PATH, FsCustom_OpenPostRedirect),
 };
 
 /* Render into the route's buffer and publish it. For routes with

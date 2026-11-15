@@ -1180,8 +1180,11 @@ void test_CGI_GET_action_start_calls_the_action_hook(void)
 
     TEST_ASSERT_EQUAL_UINT32(1U, test_app_hooks.get_action_calls);
     TEST_ASSERT_EQUAL_UINT8(1U, test_app_hooks.last_action);
-    /* The CGI answers with can.shtml. */
-    TEST_ASSERT_EQUAL_UINT(200U, http_status(&conn));
+    /* The CGI answers with a redirect to can.shtml. */
+    TEST_ASSERT_EQUAL_UINT(303U, http_status(&conn));
+    TEST_ASSERT_NOT_NULL(
+        strstr(response_text(&conn), "\r\nLocation: /can.shtml\r\n")
+    );
 }
 
 void test_CGI_GET_action_format_calls_the_formatting_hook(void)
@@ -1203,7 +1206,10 @@ void test_CGI_GET_action_format_calls_the_formatting_hook(void)
         test_app_hooks.last_log_file_size
     );
     TEST_ASSERT_EQUAL_UINT32(3U, test_app_hooks.last_log_file_count);
-    TEST_ASSERT_EQUAL_UINT(200U, http_status(&conn));
+    TEST_ASSERT_EQUAL_UINT(303U, http_status(&conn));
+    TEST_ASSERT_NOT_NULL(
+        strstr(response_text(&conn), "\r\nLocation: /can.shtml\r\n")
+    );
 }
 
 void test_settings_POST_changes_app_settings_and_redirects(void)
@@ -1254,8 +1260,11 @@ void test_settings_CGI_GET_changes_valid_settings_only(void)
     TEST_ASSERT_EQUAL_UINT8(1U, AppSettings.updated);
     /* No action=apply. */
     TEST_ASSERT_EQUAL_UINT32(0U, test_app_hooks.settings_apply_calls);
-    /* The CGI answers with can.shtml. */
-    TEST_ASSERT_EQUAL_UINT(200U, http_status(&conn));
+    /* The CGI answers with a redirect to can.shtml. */
+    TEST_ASSERT_EQUAL_UINT(303U, http_status(&conn));
+    TEST_ASSERT_NOT_NULL(
+        strstr(response_text(&conn), "\r\nLocation: /can.shtml\r\n")
+    );
 }
 
 /* ===== 10: firmware POST ===== */

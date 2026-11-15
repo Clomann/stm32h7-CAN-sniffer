@@ -4,6 +4,7 @@
 
 #include "httpd_post.h"
 #include "EthAppPort.h"
+#include "fs_custom.h"
 #include "httpd_settings.h"
 
 #include "lwip/tcp.h"
@@ -405,7 +406,7 @@ void httpd_post_finished(
     u16_t response_uri_len
 )
 {
-    const char page[] = "/postredir";
+    const char page[] = FS_CUSTOM_REDIRECT_PATH;
     /* default page */
     snprintf(response_uri, response_uri_len, "/404.html");
 
