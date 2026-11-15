@@ -23,6 +23,7 @@
 #include "http_cgi_ssi.h"
 #include "WebInterface.h"
 #include "EthAppPort.h"
+#include "fs_custom.h"
 #include "httpd_settings.h"
 
 #include <string.h>
@@ -97,8 +98,8 @@ const char *CAN_config_CGI_Handler(
         EthAppPort_RequestSettings(&settings);
     }
 
-    /* uri to send after cgi call*/
-    return "/can.shtml";
+    /* uri to send after cgi call: a redirect to /can.shtml */
+    return FS_CUSTOM_REDIRECT_PATH;
 }
 
 /**
@@ -113,8 +114,8 @@ const char *app_control_cgi_handler(
 {
     appCtrlCgiHandler(iIndex, iNumParams, pcParam, pcValue);
 
-    /* uri to send after cgi call*/
-    return "/can.shtml";
+    /* uri to send after cgi call: a redirect to /can.shtml */
+    return FS_CUSTOM_REDIRECT_PATH;
 }
 
 /**
