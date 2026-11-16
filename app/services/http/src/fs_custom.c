@@ -8,11 +8,39 @@
 #include "fs_custom.h"
 #include "fs_custom_internal.h"
 
-static const char redirect_reply[] = "HTTP/1.1 303 See Other\r\n"
-                                     "Location: /can.shtml\r\n"
-                                     "Connection: close\r\n"
-                                     "Content-Length: 0\r\n"
-                                     "\r\n";
+#define REDIRECT_REPLY(location)                                               \
+    "HTTP/1.1 303 See Other\r\n"                                               \
+    "Location: " location "\r\n"                                               \
+    "Connection: close\r\n"                                                    \
+    "Content-Length: 0\r\n"                                                    \
+    "\r\n"
+
+/* The tokens the client sees for the FS_CUSTOM_REASON_* codes. */
+#define FS_CUSTOM_REASON_TOKEN_BUSY "busy"
+
+/* One constant response per reason: httpd sends file data without copying
+ * it, so a response rendered into a shared buffer could change while an
+ * earlier one is still on its way. */
+typedef struct
+{
+    FsCustomReasonType reason;
+    const char *reply;
+    size_t reply_length;
+} FsCustomRedirectType;
+
+#define FS_CUSTOM_REDIRECT(reason, location)                                   \
+    {                                                                          \
+        (reason), REDIRECT_REPLY(location),                                    \
+            sizeof(REDIRECT_REPLY(location)) - 1U                              \
+    }
+
+static const FsCustomRedirectType FsCustomRedirects[] = {
+    FS_CUSTOM_REDIRECT(FS_CUSTOM_REASON_NONE, "/can.shtml"),
+    FS_CUSTOM_REDIRECT(
+        FS_CUSTOM_REASON_BUSY,
+        "/can.shtml?msg=" FS_CUSTOM_REASON_TOKEN_BUSY
+    ),
+};
 
 #if LWIP_HTTPD_CUSTOM_FILES
 
@@ -46,12 +74,26 @@ static char ConfigData[CANLOG_MAX_CONFIG_SIZE];
 static char IapStatusData[IAP_STATUS_MAX_SIZE];
 static char IapApplyResultData[96U];
 
-static int FsCustom_OpenPostRedirect(struct fs_file *file, const char *name)
+int FsCustom_OpenRedirect(struct fs_file *file, FsCustomReasonType reason)
 {
-    (void)name;
+    const FsCustomRedirectType *redirect = NULL;
 
-    file->data = redirect_reply;
-    file->len  = sizeof(redirect_reply) - 1;
+    for (uint32_t i = 0; i < LWIP_ARRAYSIZE(FsCustomRedirects); i++)
+    {
+        if (reason == FsCustomRedirects[i].reason)
+        {
+            redirect = &FsCustomRedirects[i];
+            break;
+        }
+    }
+
+    if (NULL == redirect)
+    {
+        return 0;
+    }
+
+    file->data = redirect->reply;
+    file->len  = (int)redirect->reply_length;
     file->flags =
         FS_FILE_FLAGS_HEADER_INCLUDED | FS_FILE_FLAGS_HEADER_PERSISTENT;
     file->index = 0;
@@ -62,6 +104,20 @@ static int FsCustom_OpenPostRedirect(struct fs_file *file, const char *name)
     file->is_custom_file = 1;
 #endif
     return 1;
+}
+
+static int FsCustom_OpenPostRedirect(struct fs_file *file, const char *name)
+{
+    (void)name;
+
+    return FsCustom_OpenRedirect(file, FS_CUSTOM_REASON_NONE);
+}
+
+static int FsCustom_OpenBusyRedirect(struct fs_file *file, const char *name)
+{
+    (void)name;
+
+    return FsCustom_OpenRedirect(file, FS_CUSTOM_REASON_BUSY);
 }
 
 typedef int (*FsCustomOpenFn)(struct fs_file *file, const char *name);
@@ -145,6 +201,8 @@ static const FsCustomRouteType FsCustomRoutes[] = {
         IapApplyResultData,
         0U
     ),
+    /* The longer path first: the other one is its prefix. */
+    FS_CUSTOM_ROUTE(FS_CUSTOM_REDIRECT_BUSY_PATH, FsCustom_OpenBusyRedirect),
     FS_CUSTOM_ROUTE(FS_CUSTOM_REDIRECT_PATH, FsCustom_OpenPostRedirect),
 };
 

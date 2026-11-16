@@ -25,20 +25,17 @@ static uint32_t appParseUint32(const char *value)
     return (uint32_t)parsed;
 }
 
-void appCtrlCgiHandler(
-    int iIndex,
-    int iNumParams,
-    char *pcParam[],
-    char *pcValue[]
-)
+EthAppPortStatusType
+appCtrlCgiHandler(int iIndex, int iNumParams, char *pcParam[], char *pcValue[])
 {
-    uint32_t i            = 0;
-    char *param           = NULL;
-    char *value           = NULL;
-    uint32_t cluster_kb   = 0U;
-    uint32_t file_size_mb = 0U;
-    uint32_t file_count   = 0U;
-    bool format_requested = false;
+    uint32_t i                  = 0;
+    char *param                 = NULL;
+    char *value                 = NULL;
+    uint32_t cluster_kb         = 0U;
+    uint32_t file_size_mb       = 0U;
+    uint32_t file_count         = 0U;
+    bool format_requested       = false;
+    EthAppPortStatusType status = ETH_APP_PORT_OK;
 
     if (iIndex == 0)
     {
@@ -52,11 +49,17 @@ void appCtrlCgiHandler(
             {
                 if (strcmp(value, "Stop") == 0)
                 {
-                    EthAppPort_RequestAction(0);
+                    if (ETH_APP_PORT_OK != EthAppPort_RequestAction(0))
+                    {
+                        status = ETH_APP_PORT_NOT_OK;
+                    }
                 }
                 else if (strcmp(value, "Start") == 0)
                 {
-                    EthAppPort_RequestAction(1);
+                    if (ETH_APP_PORT_OK != EthAppPort_RequestAction(1))
+                    {
+                        status = ETH_APP_PORT_NOT_OK;
+                    }
                 }
                 else if (strcmp(value, "Format") == 0)
                 {
@@ -99,11 +102,17 @@ void appCtrlCgiHandler(
                 log_file_count = file_count;
             }
 
-            EthAppPort_RequestFormatting(
-                cluster_size,
-                log_file_size,
-                log_file_count
-            );
+            if (ETH_APP_PORT_OK
+                != EthAppPort_RequestFormatting(
+                    cluster_size,
+                    log_file_size,
+                    log_file_count
+                ))
+            {
+                status = ETH_APP_PORT_NOT_OK;
+            }
         }
     }
+
+    return status;
 }

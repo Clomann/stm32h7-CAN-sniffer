@@ -101,6 +101,17 @@
             border-bottom-color: var(--primary-color);
         }
 
+        /* Message of a refused request (?msg=<reason>) */
+        .form-message {
+            margin-bottom: 1.5rem;
+            padding: 0.75rem 1rem;
+            border-radius: 8px;
+            border: 1px solid #fca5a5;
+            background-color: #fef2f2;
+            color: #991b1b;
+            font-size: 0.9rem;
+        }
+
         /* Cards */
         .card {
             background: var(--card-bg);
@@ -460,6 +471,9 @@
             <a href="/can_trace.html" class="nav-link">CAN Trace</a>
             <a href="/update.html" class="nav-link">Update</a>
         </nav>
+
+        <!-- Message of a refused request -->
+        <div class="form-message" id="form-message" role="alert" hidden></div>
 
         <!-- Sniffer Control Card -->
         <div class="card">
@@ -934,6 +948,30 @@
             .addEventListener("submit", async (e) => {
             setTimeout(pollSnifferState, 200);
         });
+
+        /* -------- message of a refused request -------- */
+        /* The form routes redirect here, with ?msg=<reason> when refused. */
+        const FORM_MESSAGES = new Map([
+            ["busy", "Device busy, try again"],
+            ["logger_running", "Stop the logger first"],
+            ["verify_running", "Firmware update in progress"],
+            ["upload_running", "Firmware update in progress"],
+        ]);
+        const pageUrl = new URL(window.location.href);
+        const msg = pageUrl.searchParams.get("msg");
+
+        if (msg !== null) {
+            const text = FORM_MESSAGES.get(msg);
+
+            if (text !== undefined) {
+                const box = document.getElementById("form-message");
+                box.textContent = text;
+                box.hidden = false;
+            }
+            /* A reload must not show the message again. */
+            pageUrl.searchParams.delete("msg");
+            history.replaceState(null, "", pageUrl.pathname + pageUrl.search + pageUrl.hash);
+        }
 
         /* -------- highlight current page in nav -------- */
         const currentPath = window.location.pathname;

@@ -2,9 +2,12 @@
 
 #include <stdint.h>
 
-/* Response file of the form routes (/cancontrol.cgi, /can.cgi) and of the
- * POSTs: a 303 to /can.shtml. */
-#define FS_CUSTOM_REDIRECT_PATH "/postredir"
+/* Response files of the form routes (/cancontrol.cgi, /can.cgi) and of the
+ * POSTs: a 303 to /can.shtml, for a refused request with ?msg=<reason>.
+ * httpd cuts a '?' off a POST response URI, so the reason is part of the
+ * path. */
+#define FS_CUSTOM_REDIRECT_PATH      "/postredir"
+#define FS_CUSTOM_REDIRECT_BUSY_PATH "/postredir/busy"
 
 /* lwIP httpd custom-file hooks.
  * Defined in fs_custom.c and called from lwIP's own fs.c, so these must keep
