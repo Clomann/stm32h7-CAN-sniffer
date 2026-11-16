@@ -87,6 +87,8 @@ const char *CAN_config_CGI_Handler(
     char *pcValue[]
 )
 {
+    EthAppPortStatusType status = ETH_APP_PORT_OK;
+
     if (iIndex == 1)
     {
         EthAppPortSettingsType settings = {0};
@@ -95,11 +97,12 @@ const char *CAN_config_CGI_Handler(
         {
             HttpdSettings_Parse(&settings, pcParam[i], pcValue[i]);
         }
-        EthAppPort_RequestSettings(&settings);
+        status = EthAppPort_RequestSettings(&settings);
     }
 
     /* uri to send after cgi call: a redirect to /can.shtml */
-    return FS_CUSTOM_REDIRECT_PATH;
+    return (ETH_APP_PORT_OK == status) ? FS_CUSTOM_REDIRECT_PATH
+                                       : FS_CUSTOM_REDIRECT_BUSY_PATH;
 }
 
 /**
@@ -112,10 +115,12 @@ const char *app_control_cgi_handler(
     char *pcValue[]
 )
 {
-    appCtrlCgiHandler(iIndex, iNumParams, pcParam, pcValue);
+    EthAppPortStatusType status =
+        appCtrlCgiHandler(iIndex, iNumParams, pcParam, pcValue);
 
     /* uri to send after cgi call: a redirect to /can.shtml */
-    return FS_CUSTOM_REDIRECT_PATH;
+    return (ETH_APP_PORT_OK == status) ? FS_CUSTOM_REDIRECT_PATH
+                                       : FS_CUSTOM_REDIRECT_BUSY_PATH;
 }
 
 /**

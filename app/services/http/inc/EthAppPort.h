@@ -30,11 +30,13 @@ typedef uint8_t EthAppPortStatusType;
 /* --- Commands (Core0Task0) ---------------------------------------------- */
 
 /* Commands are events: they return at once and take effect when the
- * application side runs EthAppPort_Process(). They keep their order. */
+ * application side runs EthAppPort_Process(). They keep their order.
+ * ETH_APP_PORT_NOT_OK: the event was not sent (Channel full) and has no
+ * effect. */
 
 /* 0 = stop logging, 1 = start logging. */
-void EthAppPort_RequestAction(uint8_t action);
-void EthAppPort_RequestFormatting(
+EthAppPortStatusType EthAppPort_RequestAction(uint8_t action);
+EthAppPortStatusType EthAppPort_RequestFormatting(
     uint32_t cluster_size,
     uint32_t log_file_size,
     uint32_t log_file_count
@@ -57,7 +59,8 @@ typedef struct
 } EthAppPortSettingsType;
 
 /* The settings of one /can.cgi request. An event, like the commands. */
-void EthAppPort_RequestSettings(const EthAppPortSettingsType *settings);
+EthAppPortStatusType
+EthAppPort_RequestSettings(const EthAppPortSettingsType *settings);
 
 /* --- Firmware update (Core0Task0, UpdateIngestPipeline) ----------------- */
 

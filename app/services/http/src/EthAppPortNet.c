@@ -18,32 +18,37 @@ static uint32_t EventsDropped;
 static NetMsgSnapshotType LatestSnapshot RAM_DTC_SECTION;
 static uint32_t LatestSnapshotSeq;
 
-static void
+static ChannelStatusType
 EthAppPortNet_SendEvent(uint16_t type, const void *payload, uint16_t len)
 {
-    if (CHANNEL_E_OK
-        != Channel_Send(
-            &NetMsg_NetToApp,
-            CHANNEL_PRIO_NORMAL,
-            type,
-            payload,
-            len
-        ))
+    ChannelStatusType status =
+        Channel_Send(&NetMsg_NetToApp, CHANNEL_PRIO_NORMAL, type, payload, len);
+
+    if (CHANNEL_E_OK != status)
     {
         EventsDropped++;
     }
+
+    return status;
+}
+
+static EthAppPortStatusType EthAppPortNet_Status(ChannelStatusType status)
+{
+    return (CHANNEL_E_OK == status) ? ETH_APP_PORT_OK : ETH_APP_PORT_NOT_OK;
 }
 
 /* --- Commands ----------------------------------------------------------- */
 
-void EthAppPort_RequestAction(uint8_t action)
+EthAppPortStatusType EthAppPort_RequestAction(uint8_t action)
 {
     NetMsgCmdActionType msg = {.action = action};
+    ChannelStatusType status =
+        EthAppPortNet_SendEvent(NET_EVT_CMD_ACTION, &msg, sizeof(msg));
 
-    EthAppPortNet_SendEvent(NET_EVT_CMD_ACTION, &msg, sizeof(msg));
+    return EthAppPortNet_Status(status);
 }
 
-void EthAppPort_RequestFormatting(
+EthAppPortStatusType EthAppPort_RequestFormatting(
     uint32_t cluster_size,
     uint32_t log_file_size,
     uint32_t log_file_count
@@ -54,13 +59,16 @@ void EthAppPort_RequestFormatting(
         .log_file_size  = log_file_size,
         .log_file_count = log_file_count,
     };
+    ChannelStatusType status =
+        EthAppPortNet_SendEvent(NET_EVT_CMD_FORMAT, &msg, sizeof(msg));
 
-    EthAppPortNet_SendEvent(NET_EVT_CMD_FORMAT, &msg, sizeof(msg));
+    return EthAppPortNet_Status(status);
 }
 
 /* --- Settings ----------------------------------------------------------- */
 
-void EthAppPort_RequestSettings(const EthAppPortSettingsType *settings)
+EthAppPortStatusType
+EthAppPort_RequestSettings(const EthAppPortSettingsType *settings)
 {
     NetMsgSettingsType msg = {
         .can1_baudrate = settings->can1.baudrate,
@@ -69,8 +77,10 @@ void EthAppPort_RequestSettings(const EthAppPortSettingsType *settings)
         .can2_mode     = settings->can2.mode,
         .apply         = settings->apply,
     };
+    ChannelStatusType status =
+        EthAppPortNet_SendEvent(NET_EVT_SETTINGS, &msg, sizeof(msg));
 
-    EthAppPortNet_SendEvent(NET_EVT_SETTINGS, &msg, sizeof(msg));
+    return EthAppPortNet_Status(status);
 }
 
 /* --- Firmware update ---------------------------------------------------- */

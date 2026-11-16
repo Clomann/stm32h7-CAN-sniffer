@@ -137,6 +137,7 @@ void test_HTTP_GET_logger_status_returns_json_from_app_getters(void);
 /* 9: CGI and settings */
 void test_CGI_GET_action_start_calls_the_action_hook(void);
 void test_CGI_GET_action_format_calls_the_formatting_hook(void);
+void test_CGI_GET_action_start_on_a_full_channel_redirects_with_busy(void);
 void test_settings_POST_changes_app_settings_and_redirects(void);
 void test_settings_CGI_GET_changes_valid_settings_only(void);
 
@@ -247,6 +248,8 @@ int main(void)
     RUN_ISOLATED(test_HTTP_GET_logger_status_returns_json_from_app_getters);
     RUN_ISOLATED(test_CGI_GET_action_start_calls_the_action_hook);
     RUN_ISOLATED(test_CGI_GET_action_format_calls_the_formatting_hook);
+    RUN_ISOLATED(test_CGI_GET_action_start_on_a_full_channel_redirects_with_busy
+    );
     RUN_ISOLATED(test_settings_POST_changes_app_settings_and_redirects);
     RUN_ISOLATED(test_settings_CGI_GET_changes_valid_settings_only);
     RUN_ISOLATED(test_firmware_POST_hands_all_bytes_to_ingest_in_order);
@@ -1210,6 +1213,42 @@ void test_CGI_GET_action_format_calls_the_formatting_hook(void)
     TEST_ASSERT_NOT_NULL(
         strstr(response_text(&conn), "\r\nLocation: /can.shtml\r\n")
     );
+}
+
+/* A command that does not fit into the Channel is refused visibly: the
+ * redirect carries ?msg=busy and the command never reaches the application. */
+void test_CGI_GET_action_start_on_a_full_channel_redirects_with_busy(void)
+{
+    static TcpPeerType accepted;
+    static TcpPeerType refused;
+
+    bring_up_for_tcp();
+    /* The application does not drain the Channel: each Start takes a slot. */
+    tcp_peer_pause_app(true);
+    for (uint32_t i = 0U; i < CHANNEL_SLOTS; i++)
+    {
+        http_get(
+            &accepted,
+            (uint16_t)(50040U + i),
+            "/cancontrol.cgi?action=Start"
+        );
+        TEST_ASSERT_EQUAL_UINT(303U, http_status(&accepted));
+        TEST_ASSERT_NOT_NULL(
+            strstr(response_text(&accepted), "\r\nLocation: /can.shtml\r\n")
+        );
+    }
+
+    http_get(&refused, 50050U, "/cancontrol.cgi?action=Start");
+
+    TEST_ASSERT_EQUAL_UINT(303U, http_status(&refused));
+    TEST_ASSERT_NOT_NULL(
+        strstr(response_text(&refused), "\r\nLocation: /can.shtml?msg=busy\r\n")
+    );
+
+    /* Only the commands that fit arrive. */
+    tcp_peer_pause_app(false);
+    tcp_peer_run(100U);
+    TEST_ASSERT_EQUAL_UINT32(CHANNEL_SLOTS, test_app_hooks.get_action_calls);
 }
 
 void test_settings_POST_changes_app_settings_and_redirects(void)

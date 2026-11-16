@@ -2,12 +2,12 @@
 
 #include <stdint.h>
 
-void appCtrlCgiHandler(
-    int iIndex,
-    int iNumParams,
-    char *pcParam[],
-    char *pcValue[]
-);
+#include "EthAppPort.h"
+
+/* Handles /cancontrol.cgi (Start, Stop, Format). ETH_APP_PORT_NOT_OK: a
+ * command was not sent (Channel full) and has no effect. */
+EthAppPortStatusType
+appCtrlCgiHandler(int iIndex, int iNumParams, char *pcParam[], char *pcValue[]);
 
 void WebInterface_GetActionHook(uint8_t action);
 

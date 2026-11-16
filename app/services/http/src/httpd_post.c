@@ -406,7 +406,7 @@ void httpd_post_finished(
     u16_t response_uri_len
 )
 {
-    const char page[] = FS_CUSTOM_REDIRECT_PATH;
+    const char *page = FS_CUSTOM_REDIRECT_PATH;
     /* default page */
     snprintf(response_uri, response_uri_len, "/404.html");
 
@@ -430,7 +430,11 @@ void httpd_post_finished(
                     ps->val[ps->vlen] = 0;
                     HttpdSettings_Parse(&ps->settings, ps->key, ps->val);
                 }
-                EthAppPort_RequestSettings(&ps->settings);
+                if (ETH_APP_PORT_OK
+                    != EthAppPort_RequestSettings(&ps->settings))
+                {
+                    page = FS_CUSTOM_REDIRECT_BUSY_PATH;
+                }
             }
             else if (ps->iap_failed != 0u)
             {
@@ -500,7 +504,7 @@ void httpd_post_finished(
             hs->post_response_uri = response_uri; // tell lwIP to redirect
 #else
             /* send the virtual file defined above */
-            snprintf(response_uri, response_uri_len, page);
+            snprintf(response_uri, response_uri_len, "%s", page);
 #endif
         }
         current_connection = NULL;

@@ -30,6 +30,19 @@ bool FsCustom_AppendJson(
 
 struct fs_file;
 
+/* Why the web side refused a request. A code inside the firmware; the client
+ * sees a token for it (the ?msg= of a form redirect). */
+typedef uint8_t FsCustomReasonType;
+
+#define FS_CUSTOM_REASON_NONE ((FsCustomReasonType)0U) /* not refused */
+#define FS_CUSTOM_REASON_BUSY ((FsCustomReasonType)1U)
+
+/* Opens the response of a form route: a 303 to /can.shtml, with
+ * ?msg=<token> for a refused request (FS_CUSTOM_REASON_NONE: no parameter).
+ * The response carries its own header. Returns 0 for a reason without a
+ * redirect. */
+int FsCustom_OpenRedirect(struct fs_file *file, FsCustomReasonType reason);
+
 /* Endpoint handlers, one section per fs_custom_<scope>.c file. Open handlers
  * set up the lwIP file themselves; render handlers write their payload into
  * buffer and report its length (see FsCustom_OpenRendered). */
