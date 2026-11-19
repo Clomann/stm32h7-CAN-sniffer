@@ -47,32 +47,36 @@ bool FsCustomApi_RenderCard(
     size_t *payload_size
 )
 {
-    SdCidRegisterType cid = {0};
-    uint32_t sector_count = 0U;
-    uint8_t have_cid      = (ETH_APP_PORT_OK == EthAppPort_GetCardId(&cid));
+    const NetMsgSnapshotType *snapshot = EthAppPort_GetSnapshot();
+    const NetMsgCardType *card;
     int n;
 
-    (void)EthAppPort_GetCardSectorCount(&sector_count);
+    if (NULL == snapshot)
+    {
+        return false;
+    }
+
+    card = &snapshot->state.card;
 
     n = snprintf(
         buffer,
         buffer_size,
         APP_CARD_STRING,
-        have_cid ? "true" : "false",
-        (unsigned)cid.manufacturerId,
-        FsCardAscii(cid.oemId[0]),
-        FsCardAscii(cid.oemId[1]),
-        FsCardAscii(cid.productName[0]),
-        FsCardAscii(cid.productName[1]),
-        FsCardAscii(cid.productName[2]),
-        FsCardAscii(cid.productName[3]),
-        FsCardAscii(cid.productName[4]),
-        (unsigned)cid.revisionMajor,
-        (unsigned)cid.revisionMinor,
-        (unsigned long)cid.serialNumber,
-        (unsigned)cid.manufacturingYear,
-        (unsigned)cid.manufacturingMonth,
-        (unsigned long)((uint64_t)sector_count / 2048U)
+        (0U != card->present) ? "true" : "false",
+        (unsigned)card->manufacturer_id,
+        FsCardAscii(card->oem_id[0]),
+        FsCardAscii(card->oem_id[1]),
+        FsCardAscii(card->product_name[0]),
+        FsCardAscii(card->product_name[1]),
+        FsCardAscii(card->product_name[2]),
+        FsCardAscii(card->product_name[3]),
+        FsCardAscii(card->product_name[4]),
+        (unsigned)card->revision_major,
+        (unsigned)card->revision_minor,
+        (unsigned long)card->serial_number,
+        (unsigned)card->manufacturing_year,
+        (unsigned)card->manufacturing_month,
+        (unsigned long)(card->sector_count / 2048U)
     );
 
     if (n < 0 || (size_t)n >= buffer_size)

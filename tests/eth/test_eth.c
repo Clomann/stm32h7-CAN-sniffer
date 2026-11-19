@@ -173,6 +173,10 @@ void test_status_window_keeps_a_peak_of_a_snapshot_nobody_read(void);
 void test_status_window_restarts_after_a_response(void);
 void test_can_page_shows_the_settings_just_posted(void);
 
+/* 17: SD card */
+void test_api_card_renders_the_card_from_the_snapshot(void);
+void test_api_card_shows_a_card_change_at_once(void);
+
 /* ===== runner: one process per test ===== */
 
 static void run_isolated(UnityTestFunction func, const char *name, int line)
@@ -273,6 +277,8 @@ int main(void)
     RUN_ISOLATED(test_status_window_keeps_a_peak_of_a_snapshot_nobody_read);
     RUN_ISOLATED(test_status_window_restarts_after_a_response);
     RUN_ISOLATED(test_can_page_shows_the_settings_just_posted);
+    RUN_ISOLATED(test_api_card_renders_the_card_from_the_snapshot);
+    RUN_ISOLATED(test_api_card_shows_a_card_change_at_once);
 
     return UNITY_END();
 }
@@ -1856,4 +1862,80 @@ void test_can_page_shows_the_settings_just_posted(void)
     TEST_ASSERT_NOT_NULL(strstr(text, "<!--#mode1-->listen only"));
     TEST_ASSERT_NOT_NULL(strstr(text, "<!--#baud2-->250 kbit/s"));
     TEST_ASSERT_NOT_NULL(strstr(text, "<!--#mode2-->off"));
+}
+
+/* ===== 17: SD card ===== */
+
+/* /api/card renders the CID and CSD from the snapshot. The CID's text fields
+ * are raw register bytes: a non-printable one is shown as '?'. */
+void test_api_card_renders_the_card_from_the_snapshot(void)
+{
+    static TcpPeerType conn;
+    size_t body_len;
+
+    test_app_hooks.card_present = 1U;
+    test_app_hooks.card_cid     = (SdCidRegisterType){
+            .manufacturerId     = 3U,
+            .oemId              = {'S', 'D'},
+            .productName        = {'S', 'U', '3', '2', '\x01'},
+            .revisionMajor      = 8U,
+            .revisionMinor      = 0U,
+            .serialNumber       = 305419896UL,
+            .manufacturingYear  = 2023U,
+            .manufacturingMonth = 7U,
+    };
+    test_app_hooks.card_sector_count = 62333952U; /* 30436 MiB */
+
+    bring_up_for_tcp();
+    http_get(&conn, 50430U, "/api/card");
+
+    TEST_ASSERT_EQUAL_UINT(200U, http_status(&conn));
+    TEST_ASSERT_EQUAL_STRING(
+        "{\"present\":true,\"manufacturer_id\":3,\"oem_id\":\"SD\","
+        "\"product_name\":\"SU32?\",\"revision\":\"8.0\","
+        "\"serial\":305419896,\"manufactured\":\"2023-07\","
+        "\"capacity_mb\":30436}",
+        http_body(&conn, &body_len)
+    );
+}
+
+/* The card is state: a card that appears (e.g. after a re-initialisation)
+ * shows on the next response, without waiting for the periodic publish. Its
+ * CID is printable, so every byte shows whether it was copied. */
+void test_api_card_shows_a_card_change_at_once(void)
+{
+    static TcpPeerType before;
+    static TcpPeerType after;
+    uint32_t start;
+    size_t body_len;
+
+    bring_up_for_tcp();
+    http_get(&before, 50431U, "/api/card");
+    TEST_ASSERT_NOT_NULL(
+        strstr(http_body(&before, &body_len), "{\"present\":false,")
+    );
+
+    wait_for_publish();
+    start                       = test_eth_tick();
+    test_app_hooks.card_present = 1U;
+    test_app_hooks.card_cid     = (SdCidRegisterType){
+            .manufacturerId     = 27U,
+            .oemId              = {'S', 'M'},
+            .productName        = {'E', 'B', '1', 'Q', 'T'},
+            .revisionMajor      = 3U,
+            .revisionMinor      = 1U,
+            .serialNumber       = 42UL,
+            .manufacturingYear  = 2021U,
+            .manufacturingMonth = 11U,
+    };
+    test_app_hooks.card_sector_count = 2048U; /* 1 MiB */
+    http_get(&after, 50432U, "/api/card");
+
+    TEST_ASSERT_TRUE((test_eth_tick() - start) < NET_MSG_SNAPSHOT_PERIOD_MS);
+    TEST_ASSERT_EQUAL_STRING(
+        "{\"present\":true,\"manufacturer_id\":27,\"oem_id\":\"SM\","
+        "\"product_name\":\"EB1QT\",\"revision\":\"3.1\","
+        "\"serial\":42,\"manufactured\":\"2021-11\",\"capacity_mb\":1}",
+        http_body(&after, &body_len)
+    );
 }

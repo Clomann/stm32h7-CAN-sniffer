@@ -136,6 +136,25 @@ typedef struct
     NetMsgErrorEntryType recent[NET_MSG_ERROR_RECENT_COUNT];
 } NetMsgErrorSnapshotType;
 
+/* The SD card's identity (CID) and size (CSD), as read once at disk
+ * initialisation. No padding: it is part of NetMsgStateType. */
+typedef struct
+{
+    uint32_t serial_number;
+    uint32_t sector_count; /* 0 if the CSD could not be read */
+    uint16_t manufacturing_year;
+    uint8_t present; /* 0 = no valid CID */
+    uint8_t manufacturer_id;
+    char oem_id[2]; /* raw CID bytes, not terminated */
+    char product_name[5];
+    uint8_t revision_major;
+    uint8_t revision_minor;
+    uint8_t manufacturing_month;
+    uint8_t reserved[2];
+} NetMsgCardType;
+
+_Static_assert(sizeof(NetMsgCardType) == 24U, "NetMsgCardType has padding");
+
 /* Discrete state: a change is published at once. Compared as a whole, so it
  * must have no padding. */
 typedef struct
@@ -156,9 +175,10 @@ typedef struct
     uint8_t fw_verify_state;
     uint8_t fw_verified;
     uint8_t reserved;
+    NetMsgCardType card;
 } NetMsgStateType;
 
-_Static_assert(sizeof(NetMsgStateType) == 40U, "NetMsgStateType has padding");
+_Static_assert(sizeof(NetMsgStateType) == 64U, "NetMsgStateType has padding");
 
 typedef struct
 {
