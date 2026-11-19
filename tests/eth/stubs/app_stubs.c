@@ -428,12 +428,24 @@ int FileHandler_ConvertToInteger(char *data, uint32_t *val, uint8_t base)
 
 uint8_t MMCAdapter_GetCardId(SdCidRegisterType *cid)
 {
-    memset(cid, 0, sizeof(*cid));
-    return 1U;
+    if (0U == test_app_hooks.card_present)
+    {
+        return SD_E_NOT_OK;
+    }
+
+    *cid = test_app_hooks.card_cid;
+    return SD_E_OK;
 }
 
 uint8_t MMCAdapter_GetSectorCount(void *buff)
 {
-    (void)buff;
-    return 1U;
+    LBA_t sector_count = test_app_hooks.card_sector_count;
+
+    if (0U == sector_count)
+    {
+        return RES_ERROR;
+    }
+
+    memcpy(buff, &sector_count, sizeof(sector_count));
+    return RES_OK;
 }

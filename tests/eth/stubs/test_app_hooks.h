@@ -9,6 +9,7 @@
 #include <stdint.h>
 
 #include "CanLogManagerTypes.h"
+#include "SdTypes.h"
 
 /* UpdateIngestPipeline_Push() keeps this many bytes for the tests. */
 #define TEST_APP_INGEST_CAPTURE_LEN (64U * 1024U)
@@ -64,6 +65,11 @@ typedef struct
     uint32_t log_file_read_calls;
     uint32_t log_file_close_calls;
     char log_file_open_name[64];
+
+    /* SD card (MmcAdapter.c): the CID and CSD read at disk initialisation */
+    uint8_t card_present; /* 0: no valid CID */
+    SdCidRegisterType card_cid;
+    uint32_t card_sector_count; /* 0: the CSD could not be read */
 } TestAppHooksType;
 
 extern TestAppHooksType test_app_hooks;

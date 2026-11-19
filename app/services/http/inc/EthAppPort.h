@@ -19,7 +19,6 @@
 #include <stdint.h>
 
 #include "NetMsgSnapshot.h"
-#include "SdTypes.h"
 #include "UpdateIngestPipeline.h"
 
 typedef uint8_t EthAppPortStatusType;
@@ -100,10 +99,9 @@ const NetMsgSnapshotType *EthAppPort_GetSnapshot(void);
  * like the commands; if it gets lost, the next response covers both windows. */
 void EthAppPort_StatusWindowReported(void);
 
-/* --- SD card (MmcAdapter, FileHandler) ---------------------------------- */
+/* --- SD card (FileHandler) ---------------------------------------------- */
 
-EthAppPortStatusType EthAppPort_GetCardId(SdCidRegisterType *cid);
-EthAppPortStatusType EthAppPort_GetCardSectorCount(uint32_t *sector_count);
+/* The card's identity and size are part of the snapshot state. */
 
 /* One log file open at a time (the CAN.LOG download). Open reports the file
  * size; it leaves the file closed on error. A read fills data with the next

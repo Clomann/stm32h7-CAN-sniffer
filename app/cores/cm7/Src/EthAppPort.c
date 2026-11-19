@@ -33,6 +33,23 @@ _Static_assert(
     "error entry layout"
 );
 
+/* EthAppPort_ReadCard() copies SdCidRegisterType into NetMsgCardType. Scalars
+ * are guarded by -Wconversion; the arrays are copied element by element and
+ * the sector count through a cast, which no warning covers. */
+#define ETH_APP_PORT_FIELD_SIZE(type, field) sizeof(((type *)0)->field)
+
+_Static_assert(
+    ETH_APP_PORT_FIELD_SIZE(SdCidRegisterType, oemId)
+        == ETH_APP_PORT_FIELD_SIZE(NetMsgCardType, oem_id),
+    "card layout"
+);
+_Static_assert(
+    ETH_APP_PORT_FIELD_SIZE(SdCidRegisterType, productName)
+        == ETH_APP_PORT_FIELD_SIZE(NetMsgCardType, product_name),
+    "card layout"
+);
+_Static_assert(sizeof(LBA_t) <= sizeof(uint32_t), "sector count does not fit");
+
 static FatFsDeviceType LogReadFileDevice;
 
 /* Requests queued by the web side, run by EthAppPort_Process(). */
@@ -229,6 +246,36 @@ static void EthAppPort_CopyFdcanHealth(
     dst->bus_off_events          = src->bus_off_events;
 }
 
+/* The CID and CSD were read once by MMCAdapter_initialize(): no SD traffic. */
+static void EthAppPort_ReadCard(NetMsgCardType *card)
+{
+    SdCidRegisterType cid;
+    LBA_t sector_count = 0U;
+
+    if (SD_E_OK == MMCAdapter_GetCardId(&cid))
+    {
+        card->present             = 1U;
+        card->manufacturer_id     = cid.manufacturerId;
+        card->oem_id[0]           = cid.oemId[0];
+        card->oem_id[1]           = cid.oemId[1];
+        card->product_name[0]     = cid.productName[0];
+        card->product_name[1]     = cid.productName[1];
+        card->product_name[2]     = cid.productName[2];
+        card->product_name[3]     = cid.productName[3];
+        card->product_name[4]     = cid.productName[4];
+        card->revision_major      = cid.revisionMajor;
+        card->revision_minor      = cid.revisionMinor;
+        card->serial_number       = cid.serialNumber;
+        card->manufacturing_year  = cid.manufacturingYear;
+        card->manufacturing_month = cid.manufacturingMonth;
+    }
+
+    if (RES_OK == MMCAdapter_GetSectorCount(&sector_count))
+    {
+        card->sector_count = (uint32_t)sector_count;
+    }
+}
+
 static void EthAppPort_ReadState(NetMsgStateType *state)
 {
     uint32_t verify_processed;
@@ -263,6 +310,7 @@ static void EthAppPort_ReadState(NetMsgStateType *state)
         &verify_total
     );
     state->fw_verified = WebInterface_IsFirmwareVerifiedHook();
+    EthAppPort_ReadCard(&state->card);
 }
 
 static void EthAppPort_CopyErrorEntry(
@@ -459,26 +507,6 @@ static void EthAppPort_PublishSnapshot(void)
 }
 
 /* --- SD card ------------------------------------------------------------ */
-
-EthAppPortStatusType EthAppPort_GetCardId(SdCidRegisterType *cid)
-{
-    if (SD_E_OK != MMCAdapter_GetCardId(cid))
-    {
-        return ETH_APP_PORT_NOT_OK;
-    }
-
-    return ETH_APP_PORT_OK;
-}
-
-EthAppPortStatusType EthAppPort_GetCardSectorCount(uint32_t *sector_count)
-{
-    if (RES_OK != MMCAdapter_GetSectorCount(sector_count))
-    {
-        return ETH_APP_PORT_NOT_OK;
-    }
-
-    return ETH_APP_PORT_OK;
-}
 
 EthAppPortStatusType EthAppPort_LogFileOpen(const char *name, uint32_t *size)
 {
