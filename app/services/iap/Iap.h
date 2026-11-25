@@ -76,6 +76,12 @@ void Iap_GetVerifyStatus(
 uint8_t Iap_IsVerified(void);
 
 /**
+ * @brief Check if an upload is writing the secondary slot (begun, not yet
+ * finalized or aborted).
+ */
+uint8_t Iap_IsWriteActive(void);
+
+/**
  * @brief Erase the whole secondary slot to prepare for a subsequent upload.
  *
  * @return IAP_PREPARE_E_OK on success, error code otherwise.

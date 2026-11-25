@@ -82,6 +82,11 @@ uint8_t WebInterface_IsFirmwareVerifiedHook(void)
     return test_app_hooks.fw_verified;
 }
 
+uint8_t WebInterface_IsFirmwareWriteActiveHook(void)
+{
+    return test_app_hooks.fw_write_active;
+}
+
 uint8_t WebInterface_PrepareFirmwareUploadHook(void)
 {
     test_app_hooks.prepare_fw_upload_calls++;

@@ -159,7 +159,11 @@ void test_iap_prepare_is_refused_while_the_logger_runs(void);
 void test_iap_prepare_erases_the_slot_when_the_logger_is_stopped(void);
 void test_iap_apply_is_refused_for_an_unverified_image(void);
 void test_iap_apply_requests_a_reboot_for_a_verified_image(void);
+void test_iap_prepare_is_refused_while_an_upload_writes_the_slot(void);
+void test_iap_prepare_is_refused_while_an_image_is_verified(void);
 void test_iap_apply_is_refused_while_the_logger_runs(void);
+void test_iap_apply_is_refused_while_an_image_is_verified(void);
+void test_iap_apply_is_refused_while_an_upload_writes_the_slot(void);
 
 /* 14: asynchronous completion */
 void test_iap_prepare_waits_for_a_late_reply_and_others_are_served(void);
@@ -268,7 +272,11 @@ int main(void)
     RUN_ISOLATED(test_iap_prepare_erases_the_slot_when_the_logger_is_stopped);
     RUN_ISOLATED(test_iap_apply_is_refused_for_an_unverified_image);
     RUN_ISOLATED(test_iap_apply_requests_a_reboot_for_a_verified_image);
+    RUN_ISOLATED(test_iap_prepare_is_refused_while_an_upload_writes_the_slot);
+    RUN_ISOLATED(test_iap_prepare_is_refused_while_an_image_is_verified);
     RUN_ISOLATED(test_iap_apply_is_refused_while_the_logger_runs);
+    RUN_ISOLATED(test_iap_apply_is_refused_while_an_image_is_verified);
+    RUN_ISOLATED(test_iap_apply_is_refused_while_an_upload_writes_the_slot);
     RUN_ISOLATED(test_iap_prepare_waits_for_a_late_reply_and_others_are_served);
     RUN_ISOLATED(test_log_download_closed_by_the_client_cancels_the_pending_read
     );
@@ -1650,6 +1658,30 @@ assert_iap_refused(uint16_t port, const char *path, const char *expected_body)
     TEST_ASSERT_EQUAL_UINT32(0U, test_app_hooks.request_fw_apply_calls);
 }
 
+/* Today the erase itself refuses an active write, as prepare_failed. */
+void test_iap_prepare_is_refused_while_an_upload_writes_the_slot(void)
+{
+    test_app_hooks.fw_write_active = 1U;
+
+    assert_iap_refused(
+        50315U,
+        "/iap/prepare",
+        "{\"ok\":false,\"reason\":\"upload_running\"}"
+    );
+}
+
+/* Today the erase silently resets a running verify. */
+void test_iap_prepare_is_refused_while_an_image_is_verified(void)
+{
+    test_app_hooks.fw_verify_state = 1U; /* pending */
+
+    assert_iap_refused(
+        50316U,
+        "/iap/prepare",
+        "{\"ok\":false,\"reason\":\"verify_running\"}"
+    );
+}
+
 void test_iap_apply_is_refused_while_the_logger_runs(void)
 {
     test_app_hooks.tracer_running = 1U;
@@ -1659,6 +1691,31 @@ void test_iap_apply_is_refused_while_the_logger_runs(void)
         50317U,
         "/iap/apply",
         "{\"ok\":false,\"reason\":\"logger_running\"}"
+    );
+}
+
+/* A verified image that is verified again (a new verify after an upload). */
+void test_iap_apply_is_refused_while_an_image_is_verified(void)
+{
+    test_app_hooks.fw_verified     = 1U;
+    test_app_hooks.fw_verify_state = 2U; /* verifying */
+
+    assert_iap_refused(
+        50318U,
+        "/iap/apply",
+        "{\"ok\":false,\"reason\":\"verify_running\"}"
+    );
+}
+
+void test_iap_apply_is_refused_while_an_upload_writes_the_slot(void)
+{
+    test_app_hooks.fw_verified     = 1U;
+    test_app_hooks.fw_write_active = 1U;
+
+    assert_iap_refused(
+        50319U,
+        "/iap/apply",
+        "{\"ok\":false,\"reason\":\"upload_running\"}"
     );
 }
 

@@ -199,6 +199,10 @@ static FsCustomReasonType FsCustomIap_BlockedReason(uint8_t blocked)
         {
         case NET_MSG_JOB_LOGGING:
             return FS_CUSTOM_REASON_LOGGER_RUNNING;
+        case NET_MSG_JOB_FW_VERIFY:
+            return FS_CUSTOM_REASON_VERIFY_RUNNING;
+        case NET_MSG_JOB_FW_WRITE:
+            return FS_CUSTOM_REASON_UPLOAD_RUNNING;
         default:
             return FS_CUSTOM_REASON_BUSY;
         }

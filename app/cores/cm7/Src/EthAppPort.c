@@ -11,6 +11,7 @@
 #include "CanLogManager.h"
 #include "ErrorRecorder.h"
 #include "FileHandler.h"
+#include "Iap.h"
 #include "MmcAdapter.h"
 #include "NetMsg.h"
 #include "RuntimeChecks.h"
@@ -281,12 +282,17 @@ static uint8_t EthAppPort_JobState(bool running)
     return running ? NET_MSG_JOB_RUNNING : NET_MSG_JOB_IDLE;
 }
 
-/* After the rest of the state: LOGGING builds on it. */
+/* After the rest of the state: LOGGING and FW_VERIFY build on it. */
 static void EthAppPort_ReadJobs(NetMsgStateType *state)
 {
-    bool logging = (0U != state->tracer_running);
+    bool write_active = (0U != WebInterface_IsFirmwareWriteActiveHook());
+    bool logging      = (0U != state->tracer_running);
+    bool verifying    = (IAP_VERIFY_STATE_PENDING == state->fw_verify_state)
+                     || (IAP_VERIFY_STATE_VERIFYING == state->fw_verify_state);
 
-    state->jobs[NET_MSG_JOB_LOGGING] = EthAppPort_JobState(logging);
+    state->jobs[NET_MSG_JOB_LOGGING]   = EthAppPort_JobState(logging);
+    state->jobs[NET_MSG_JOB_FW_VERIFY] = EthAppPort_JobState(verifying);
+    state->jobs[NET_MSG_JOB_FW_WRITE]  = EthAppPort_JobState(write_active);
 }
 
 static void EthAppPort_ReadState(NetMsgStateType *state)

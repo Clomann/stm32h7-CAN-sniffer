@@ -38,6 +38,8 @@ typedef uint8_t FsCustomReasonType;
 #define FS_CUSTOM_REASON_NONE           ((FsCustomReasonType)0U) /* not refused */
 #define FS_CUSTOM_REASON_BUSY           ((FsCustomReasonType)1U)
 #define FS_CUSTOM_REASON_LOGGER_RUNNING ((FsCustomReasonType)2U)
+#define FS_CUSTOM_REASON_VERIFY_RUNNING ((FsCustomReasonType)3U)
+#define FS_CUSTOM_REASON_UPLOAD_RUNNING ((FsCustomReasonType)4U)
 
 /* The token the client sees for a reason; NULL for one without a token
  * (FS_CUSTOM_REASON_NONE, an unknown code). */

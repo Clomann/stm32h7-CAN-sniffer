@@ -19,17 +19,28 @@ static struct
 /* Which running jobs block which message (D12, D13). Policy written in
  * source: only requests get rows, each row comes with the job or message it
  * concerns, and each bit has an E2E test. */
-#define NET_MSG_JOBS_DEFINED (NET_MSG_JOB_BIT(NET_MSG_JOB_LOGGING))
+#define NET_MSG_JOBS_DEFINED                                                   \
+    (NET_MSG_JOB_BIT(NET_MSG_JOB_LOGGING)                                      \
+     | NET_MSG_JOB_BIT(NET_MSG_JOB_FW_VERIFY)                                  \
+     | NET_MSG_JOB_BIT(NET_MSG_JOB_FW_WRITE))
 
-/* Prepare: no slot erase while logging. */
-#define NET_MSG_BLOCKED_FW_PREPARE (NET_MSG_JOB_BIT(NET_MSG_JOB_LOGGING))
+/* Prepare: no slot erase while logging, while an upload writes the slot or
+ * while an image is verified (the erase would reset it). */
+#define NET_MSG_BLOCKED_FW_PREPARE                                             \
+    (NET_MSG_JOB_BIT(NET_MSG_JOB_LOGGING)                                      \
+     | NET_MSG_JOB_BIT(NET_MSG_JOB_FW_WRITE)                                   \
+     | NET_MSG_JOB_BIT(NET_MSG_JOB_FW_VERIFY))
 _Static_assert(
     (NET_MSG_BLOCKED_FW_PREPARE & ~NET_MSG_JOBS_DEFINED) == 0U,
     "undefined job"
 );
 
-/* Apply: no reboot while logging. */
-#define NET_MSG_BLOCKED_FW_APPLY (NET_MSG_JOB_BIT(NET_MSG_JOB_LOGGING))
+/* Apply: no reboot while logging, while the image is verified or while the
+ * slot is written. */
+#define NET_MSG_BLOCKED_FW_APPLY                                               \
+    (NET_MSG_JOB_BIT(NET_MSG_JOB_LOGGING)                                      \
+     | NET_MSG_JOB_BIT(NET_MSG_JOB_FW_VERIFY)                                  \
+     | NET_MSG_JOB_BIT(NET_MSG_JOB_FW_WRITE))
 _Static_assert(
     (NET_MSG_BLOCKED_FW_APPLY & ~NET_MSG_JOBS_DEFINED) == 0U,
     "undefined job"

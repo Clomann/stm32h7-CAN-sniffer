@@ -807,6 +807,11 @@ uint8_t WebInterface_IsFirmwareVerifiedHook(void)
     return Iap_IsVerified();
 }
 
+uint8_t WebInterface_IsFirmwareWriteActiveHook(void)
+{
+    return Iap_IsWriteActive();
+}
+
 uint8_t WebInterface_PrepareFirmwareUploadHook(void)
 {
     return (Iap_PrepareUploadSlot() == IAP_PREPARE_E_OK) ? 1u : 0u;
