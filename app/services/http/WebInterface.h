@@ -59,6 +59,14 @@ void WebInterface_GetFirmwareVerifyStatusHook(
 uint8_t WebInterface_IsFirmwareVerifiedHook(void);
 
 /**
+ * @brief Check whether a logger start was accepted but has not run yet.
+ *
+ * @retval 1 A start is pending.
+ * @retval 0 No start is pending.
+ */
+uint8_t WebInterface_IsLogStartPendingHook(void);
+
+/**
  * @brief Check whether an upload is writing the firmware slot.
  *
  * @retval 1 The slot is being written.

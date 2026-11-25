@@ -285,9 +285,11 @@ static uint8_t EthAppPort_JobState(bool running)
 /* After the rest of the state: LOGGING and FW_VERIFY build on it. */
 static void EthAppPort_ReadJobs(NetMsgStateType *state)
 {
-    bool write_active = (0U != WebInterface_IsFirmwareWriteActiveHook());
-    bool logging      = (0U != state->tracer_running);
-    bool verifying    = (IAP_VERIFY_STATE_PENDING == state->fw_verify_state)
+    bool start_pending = (0U != WebInterface_IsLogStartPendingHook());
+    bool write_active  = (0U != WebInterface_IsFirmwareWriteActiveHook());
+    /* An accepted start counts as logging until the tracer runs (D13). */
+    bool logging   = (0U != state->tracer_running) || start_pending;
+    bool verifying = (IAP_VERIFY_STATE_PENDING == state->fw_verify_state)
                      || (IAP_VERIFY_STATE_VERIFYING == state->fw_verify_state);
 
     state->jobs[NET_MSG_JOB_LOGGING]   = EthAppPort_JobState(logging);

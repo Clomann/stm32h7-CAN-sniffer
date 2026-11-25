@@ -168,6 +168,7 @@ void test_iap_apply_is_refused_while_an_upload_writes_the_slot(void);
 /* 14: asynchronous completion */
 void test_iap_prepare_waits_for_a_late_reply_and_others_are_served(void);
 void test_log_download_closed_by_the_client_cancels_the_pending_read(void);
+void test_iap_prepare_right_after_an_accepted_start_is_refused(void);
 
 /* 15: debug and error pages */
 void test_logger_debug_and_errors_render_the_app_values(void);
@@ -280,6 +281,7 @@ int main(void)
     RUN_ISOLATED(test_iap_prepare_waits_for_a_late_reply_and_others_are_served);
     RUN_ISOLATED(test_log_download_closed_by_the_client_cancels_the_pending_read
     );
+    RUN_ISOLATED(test_iap_prepare_right_after_an_accepted_start_is_refused);
     RUN_ISOLATED(test_logger_debug_and_errors_render_the_app_values);
     RUN_ISOLATED(
         test_snapshot_publishes_state_at_once_and_counters_after_the_period
@@ -1789,6 +1791,34 @@ void test_log_download_closed_by_the_client_cancels_the_pending_read(void)
 
     TEST_ASSERT_EQUAL_UINT32(0U, test_app_hooks.log_file_read_calls);
     TEST_ASSERT_EQUAL_UINT32(1U, test_app_hooks.log_file_close_calls);
+}
+
+#define PREPARE_LOGGER_RUNNING "{\"ok\":false,\"reason\":\"logger_running\"}"
+
+/* An accepted start counts as logging at once (D13), before the tracer runs:
+ * Core0Task0 starts it a few polls later. */
+void test_iap_prepare_right_after_an_accepted_start_is_refused(void)
+{
+    static TcpPeerType start;
+    static TcpPeerType prepare;
+    unsigned status;
+    const char *body;
+    size_t body_len;
+
+    test_app_hooks.tracer_running = 0U;
+
+    bring_up_for_tcp();
+    http_get(&start, 50590U, "/cancontrol.cgi?action=Start");
+    status = http_status(&start);
+    TEST_ASSERT_EQUAL_UINT(303U, status);
+    TEST_ASSERT_EQUAL_UINT32(1U, test_app_hooks.get_action_calls);
+
+    http_get(&prepare, 50591U, "/iap/prepare");
+    status = http_status(&prepare);
+    TEST_ASSERT_EQUAL_UINT(200U, status);
+    body = http_body(&prepare, &body_len);
+    TEST_ASSERT_EQUAL_STRING(PREPARE_LOGGER_RUNNING, body);
+    TEST_ASSERT_EQUAL_UINT32(0U, test_app_hooks.prepare_fw_upload_calls);
 }
 
 /* ===== 15: debug and error pages ===== */
