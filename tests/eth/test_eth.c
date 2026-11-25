@@ -168,6 +168,7 @@ void test_iap_apply_is_refused_while_an_upload_writes_the_slot(void);
 /* 14: asynchronous completion */
 void test_iap_prepare_waits_for_a_late_reply_and_others_are_served(void);
 void test_log_download_closed_by_the_client_cancels_the_pending_read(void);
+void test_iap_prepare_while_one_is_in_flight_answers_503_busy(void);
 void test_iap_prepare_right_after_an_accepted_start_is_refused(void);
 
 /* 15: debug and error pages */
@@ -281,6 +282,7 @@ int main(void)
     RUN_ISOLATED(test_iap_prepare_waits_for_a_late_reply_and_others_are_served);
     RUN_ISOLATED(test_log_download_closed_by_the_client_cancels_the_pending_read
     );
+    RUN_ISOLATED(test_iap_prepare_while_one_is_in_flight_answers_503_busy);
     RUN_ISOLATED(test_iap_prepare_right_after_an_accepted_start_is_refused);
     RUN_ISOLATED(test_logger_debug_and_errors_render_the_app_values);
     RUN_ISOLATED(
@@ -1793,7 +1795,72 @@ void test_log_download_closed_by_the_client_cancels_the_pending_read(void)
     TEST_ASSERT_EQUAL_UINT32(1U, test_app_hooks.log_file_close_calls);
 }
 
+#define PREPARE_SLOT_ERASED    "{\"ok\":true,\"reason\":\"slot_erased\"}"
 #define PREPARE_LOGGER_RUNNING "{\"ok\":false,\"reason\":\"logger_running\"}"
+
+/* Opens /iap/prepare and sends the request; the answer is left to the test. */
+static void prepare_start(TcpPeerType *conn, uint16_t port)
+{
+    static const char req[] =
+        "GET /iap/prepare HTTP/1.1\r\nHost: can-sniffer.local\r\n\r\n";
+    bool connected;
+    bool sent;
+
+    connected = tcp_peer_connect(conn, port);
+    TEST_ASSERT_TRUE(connected);
+    sent = tcp_peer_send(conn, req, sizeof(req) - 1U);
+    TEST_ASSERT_TRUE(sent);
+    tcp_peer_run(100U);
+}
+
+/* Runs until the device has answered, closes, and checks the answer. */
+static void prepare_finish(TcpPeerType *conn, const char *expected_body)
+{
+    bool fin;
+    bool closed;
+    unsigned status;
+    const char *body;
+    size_t body_len;
+
+    fin = tcp_peer_wait_fin(conn);
+    TEST_ASSERT_TRUE(fin);
+    closed = tcp_peer_close(conn);
+    TEST_ASSERT_TRUE(closed);
+    status = http_status(conn);
+    TEST_ASSERT_EQUAL_UINT(200U, status);
+    body = http_body(conn, &body_len);
+    TEST_ASSERT_EQUAL_STRING(expected_body, body);
+}
+
+void test_iap_prepare_while_one_is_in_flight_answers_503_busy(void)
+{
+    static TcpPeerType first;
+    static TcpPeerType second;
+    unsigned status;
+    const char *text;
+    const char *retry_after;
+    const char *body;
+    size_t body_len;
+
+    test_app_hooks.tracer_running = 0U;
+
+    bring_up_for_tcp();
+    tcp_peer_pause_app(true);
+    prepare_start(&first, 50520U);
+    http_get(&second, 50521U, "/iap/prepare");
+
+    status = http_status(&second);
+    TEST_ASSERT_EQUAL_UINT(503U, status);
+    text        = response_text(&second);
+    retry_after = strstr(text, "\r\nRetry-After: 2\r\n");
+    TEST_ASSERT_NOT_NULL(retry_after);
+    body = http_body(&second, &body_len);
+    TEST_ASSERT_EQUAL_STRING("{\"ok\":false,\"reason\":\"busy\"}", body);
+
+    tcp_peer_pause_app(false);
+    prepare_finish(&first, PREPARE_SLOT_ERASED);
+    TEST_ASSERT_EQUAL_UINT32(1U, test_app_hooks.prepare_fw_upload_calls);
+}
 
 /* An accepted start counts as logging at once (D13), before the tracer runs:
  * Core0Task0 starts it a few polls later. */

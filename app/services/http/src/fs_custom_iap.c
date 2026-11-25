@@ -222,7 +222,7 @@ static const char *FsCustomIap_BlockedToken(uint8_t blocked)
 
 /* /iap/prepare is a deferred route: the erase runs in the application,
  * the connection waits until EthAppPort_PrepareFirmwareUploadDone(). One
- * request at a time; a second one meanwhile gets "busy". */
+ * request at a time; a second one meanwhile gets a 503 "busy". */
 typedef struct
 {
     struct fs_file *file; /* NULL: no request in progress */
@@ -233,8 +233,6 @@ typedef struct
 } IapPrepareStateType;
 
 static IapPrepareStateType IapPrepare;
-
-static const char IapPrepareBusy[] = "{\"ok\":false,\"reason\":\"busy\"}";
 
 static void FsCustomIap_FinishPrepare(const char *ok_text, const char *reason)
 {
@@ -265,10 +263,7 @@ int FsCustomIap_OpenPrepare(struct fs_file *file, const char *name)
 
     if (NULL != IapPrepare.file)
     {
-        file->data  = IapPrepareBusy;
-        file->len   = (int)(sizeof(IapPrepareBusy) - 1U);
-        file->index = 0;
-        return 1;
+        return FsCustom_OpenBusy(file);
     }
 
     snapshot = EthAppPort_GetSnapshot();

@@ -51,6 +51,10 @@ const char *FsCustom_ReasonToken(FsCustomReasonType reason);
  * redirect. */
 int FsCustom_OpenRedirect(struct fs_file *file, FsCustomReasonType reason);
 
+/* Opens the response of a JSON route whose request is still in progress:
+ * 503 with Retry-After and {"ok":false,"reason":"busy"}, with its own header. */
+int FsCustom_OpenBusy(struct fs_file *file);
+
 /* Endpoint handlers, one section per fs_custom_<scope>.c file. Open handlers
  * set up the lwIP file themselves; render handlers write their payload into
  * buffer and report its length (see FsCustom_OpenRendered). */
