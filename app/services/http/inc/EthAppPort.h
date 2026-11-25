@@ -15,9 +15,10 @@
  * through NetRequest.c): the application answers it with a reply over a second
  * Channel, which EthAppPortNet_Process() drains on the network side.
  *
- * Requests (EthAppPort_Request*) only queue work. The application completes
- * them later from EthAppPort_Process() by calling the matching *Done
- * function, which the web side implements; never from inside the request. */
+ * The log read (EthAppPort_RequestLogFileRead) only queues work. The
+ * application completes it later from EthAppPort_Process() by calling
+ * EthAppPort_LogFileReadDone, which the web side implements; never from
+ * inside the request. */
 
 #include <stddef.h>
 #include <stdint.h>
@@ -70,11 +71,6 @@ EthAppPort_RequestSettings(const EthAppPortSettingsType *settings);
 void EthAppPort_ResetFirmwareVerify(void);
 void EthAppPort_RequestFirmwareVerify(void);
 void EthAppPort_RequestFirmwareApply(void);
-
-/* Erases the upload slot; completes with EthAppPort_PrepareFirmwareUploadDone
- * (prepared: 1 = slot erased, 0 = failed). */
-void EthAppPort_RequestPrepareFirmwareUpload(void);
-void EthAppPort_PrepareFirmwareUploadDone(uint8_t prepared);
 
 /* The context lives per POST connection in httpd_post.c. */
 UpdateIngestPipelineStatusType EthAppPort_FwIngestBegin(

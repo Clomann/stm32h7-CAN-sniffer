@@ -11,6 +11,7 @@
 #include "httpd_post.h"
 #include "EthAppPort.h"
 #include "NetMsg.h"
+#include "NetRequest.h"
 
 #ifndef APP_VERSION
 #define APP_VERSION "0.0.0-unknown"
@@ -184,189 +185,96 @@ bool FsCustomIap_RenderStatus(
     return true;
 }
 
-/* The reason for a refusal by the blocking table: the lowest running job
- * that blocks. */
-static FsCustomReasonType FsCustomIap_BlockedReason(uint8_t blocked)
-{
-    for (uint32_t job = 0U; job < NET_MSG_JOB_COUNT; job++)
-    {
-        if (0U == (blocked & NET_MSG_JOB_BIT(job)))
-        {
-            continue;
-        }
-
-        switch (job)
-        {
-        case NET_MSG_JOB_LOGGING:
-            return FS_CUSTOM_REASON_LOGGER_RUNNING;
-        case NET_MSG_JOB_FW_VERIFY:
-            return FS_CUSTOM_REASON_VERIFY_RUNNING;
-        case NET_MSG_JOB_FW_WRITE:
-            return FS_CUSTOM_REASON_UPLOAD_RUNNING;
-        default:
-            return FS_CUSTOM_REASON_BUSY;
-        }
-    }
-
-    return FS_CUSTOM_REASON_BUSY;
-}
-
 /* The JSON "reason" of a refusal by the blocking table. */
 static const char *FsCustomIap_BlockedToken(uint8_t blocked)
 {
-    FsCustomReasonType reason = FsCustomIap_BlockedReason(blocked);
+    FsCustomReasonType reason = NetRequest_BlockedReason(blocked);
     const char *token         = FsCustom_ReasonToken(reason);
 
     return (NULL != token) ? token : "internal_error";
 }
 
-/* /iap/prepare is a deferred route: the erase runs in the application,
- * the connection waits until EthAppPort_PrepareFirmwareUploadDone(). One
- * request at a time; a second one meanwhile gets a 503 "busy". */
-typedef struct
-{
-    struct fs_file *file; /* NULL: no request in progress */
-    uint8_t ready;
-    void (*callback_fn)(void *arg);
-    void *callback_arg;
-    char result[96U];
-} IapPrepareStateType;
+/* /iap/prepare is a deferred route: the erase runs in the application, the
+ * connection waits for the reply of NET_REQ_FW_PREPARE (NetRequest.c). One
+ * prepare at a time; a second one meanwhile gets a 503 "busy". The request
+ * stays bound until its connection closes, so the answer cannot change while
+ * it is on its way. */
+static char IapPrepareResult[96U];
 
-static IapPrepareStateType IapPrepare;
-
-static void FsCustomIap_FinishPrepare(const char *ok_text, const char *reason)
+static void FsCustomIap_PrepareDone(NetRequestType *req)
 {
-    int n = snprintf(
-        IapPrepare.result,
-        sizeof(IapPrepare.result),
+    const char *ok_text = "false";
+    const char *reason  = "prepare_failed";
+    int n;
+
+    switch (req->reply.status)
+    {
+    case NET_MSG_REPLY_OK:
+        ok_text = "true";
+        reason  = "slot_erased";
+        break;
+    case NET_MSG_REPLY_BLOCKED:
+        reason = FsCustomIap_BlockedToken(req->reply.blocked_by);
+        break;
+    default:
+        break;
+    }
+
+    n = snprintf(
+        IapPrepareResult,
+        sizeof(IapPrepareResult),
         IAP_PREPARE_RESULT_STRING,
         ok_text,
         reason
     );
-
-    IapPrepare.file->len = (n > 0) ? n : 0;
-    IapPrepare.ready     = 1u;
-
-    if (NULL != IapPrepare.callback_fn)
+    if ((n < 0) || ((size_t)n >= sizeof(IapPrepareResult)))
     {
-        IapPrepare.callback_fn(IapPrepare.callback_arg);
+        n = 0;
     }
+
+    NetRequest_Respond(req, IapPrepareResult, n);
 }
 
 int FsCustomIap_OpenPrepare(struct fs_file *file, const char *name)
 {
-    const NetMsgSnapshotType *snapshot;
-    const char *reason;
-    uint8_t blocked;
+    NetRequestType *req     = NetRequest_Get(NET_REQ_FW_PREPARE);
+    NetMsgFwPrepareType msg = {.req_id = 0U}; /* set by NetRequest */
+    NetRequestStatusType status;
 
     (void)name;
 
-    if (NULL != IapPrepare.file)
-    {
-        return FsCustom_OpenBusy(file);
-    }
-
-    snapshot = EthAppPort_GetSnapshot();
-    if (NULL == snapshot)
+    if (NULL == req)
     {
         return 0;
     }
 
-    IapPrepare.file         = file;
-    IapPrepare.ready        = 0u;
-    IapPrepare.callback_fn  = NULL;
-    IapPrepare.callback_arg = NULL;
-
     /* No data yet: httpd reads through fs_read_async_custom(). The length
      * is a placeholder until the result is rendered (index == len means
      * EOF to lwIP's fs.c). */
-    file->data       = NULL;
-    file->len        = (int)sizeof(IapPrepare.result);
-    file->index      = 0;
-    file->pextension = &IapPrepare;
+    file->data  = NULL;
+    file->len   = (int)sizeof(IapPrepareResult);
+    file->index = 0;
 
-    /* A hint: the application checks again once prepare is a request. */
-    blocked = NetMsg_BlockingJobs(NET_REQ_FW_PREPARE, &snapshot->state);
-    if (0u != blocked)
+    status = NetRequest_Send(
+        req,
+        file,
+        FsCustomIap_PrepareDone,
+        &msg,
+        (uint16_t)sizeof(msg)
+    );
+
+    switch (status)
     {
-        reason = FsCustomIap_BlockedToken(blocked);
-        FsCustomIap_FinishPrepare("false", reason);
-    }
-    else
-    {
+    case NET_REQUEST_E_SENT:
+    case NET_REQUEST_E_WAITING:
         HttpdPost_ResetIapUploadSession();
-        EthAppPort_RequestPrepareFirmwareUpload();
-    }
-
-    return 1;
-}
-
-void EthAppPort_PrepareFirmwareUploadDone(uint8_t prepared)
-{
-    if (NULL == IapPrepare.file)
-    {
-        return; /* the connection closed while the slot was erased */
-    }
-
-    if (0u == prepared)
-    {
-        FsCustomIap_FinishPrepare("false", "prepare_failed");
-    }
-    else
-    {
-        FsCustomIap_FinishPrepare("true", "slot_erased");
-    }
-}
-
-bool FsCustomIap_OwnsFile(const struct fs_file *file)
-{
-    return (NULL != IapPrepare.file) && (file == IapPrepare.file);
-}
-
-uint8_t FsCustomIap_CanRead(struct fs_file *file)
-{
-    (void)file;
-    return IapPrepare.ready;
-}
-
-uint8_t FsCustomIap_WaitRead(
-    struct fs_file *file,
-    void (*callback_fn)(void *arg),
-    void *callback_arg
-)
-{
-    (void)file;
-    IapPrepare.callback_fn  = callback_fn;
-    IapPrepare.callback_arg = callback_arg;
-    return 1u;
-}
-
-int FsCustomIap_Read(struct fs_file *file, char *buffer, int count)
-{
-    int n = file->len - file->index;
-
-    if (0u == IapPrepare.ready)
-    {
-        return FS_READ_DELAYED;
-    }
-
-    if (n > count)
-    {
-        n = count;
-    }
-
-    memcpy(buffer, &IapPrepare.result[file->index], (size_t)n);
-    file->index += n;
-    return n;
-}
-
-void FsCustomIap_Close(struct fs_file *file)
-{
-    if (FsCustomIap_OwnsFile(file))
-    {
-        IapPrepare.file        = NULL;
-        IapPrepare.callback_fn = NULL;
-        file->pextension       = NULL;
+        return 1;
+    case NET_REQUEST_E_BLOCKED:
+        return 1; /* answered */
+    case NET_REQUEST_E_BUSY:
+        return FsCustom_OpenBusy(file);
+    default:
+        return 0;
     }
 }
 

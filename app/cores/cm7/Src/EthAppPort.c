@@ -1,6 +1,7 @@
 /* Application side of EthAppPort.h. Messages from the network side
- * (EthAppPortNet.c) are handled in EthAppPort_Process(), which also publishes
- * the snapshot; the other functions forward directly to the application. */
+ * (EthAppPortNet.c) are handled in EthAppPort_Process(), which answers the
+ * requests and publishes the snapshot; the other functions forward directly
+ * to the application. */
 
 #include "EthAppPort.h"
 
@@ -53,21 +54,19 @@ _Static_assert(sizeof(LBA_t) <= sizeof(uint32_t), "sector count does not fit");
 
 static FatFsDeviceType LogReadFileDevice;
 
-/* Requests queued by the web side, run by EthAppPort_Process(). */
+/* The log read queued by the web side, run by EthAppPort_Process(). */
 static struct
 {
-    bool prepare_upload;
     bool log_read;
     char *log_read_data;
     uint32_t log_read_len;
 } Pending;
 
-/* --- Firmware update ---------------------------------------------------- */
+/* Replies that did not fit into NetMsg_AppToNet: a bug, since the web side
+ * only sends a request with a free reply credit. Read with the debugger. */
+static uint32_t RepliesDropped;
 
-void EthAppPort_RequestPrepareFirmwareUpload(void)
-{
-    Pending.prepare_upload = true;
-}
+/* --- Firmware update ---------------------------------------------------- */
 
 UpdateIngestPipelineStatusType EthAppPort_FwIngestBegin(
     UpdateIngestPipelineContextType *context,
@@ -565,6 +564,76 @@ void EthAppPort_LogFileClose(void)
 
 /* --- Application side ---------------------------------------------------- */
 
+/* The running jobs that block a request now. From the live state: the
+ * snapshot the web side checked may be older, and a message handled earlier
+ * in the same drain may have started a job (D12). */
+static uint8_t EthAppPort_BlockingJobs(uint16_t type)
+{
+    NetMsgStateType state;
+
+    EthAppPort_ReadState(&state);
+    return NetMsg_BlockingJobs(type, &state);
+}
+
+/* Every request gets exactly one reply. */
+static void EthAppPort_Reply(
+    uint16_t type,
+    uint32_t req_id,
+    NetMsgReplyStatusType status,
+    uint8_t blocked_by
+)
+{
+    NetMsgReplyType reply;
+    ChannelStatusType sent;
+
+    memset(&reply, 0, sizeof(reply));
+    reply.req_id     = req_id;
+    reply.status     = status;
+    reply.blocked_by = blocked_by;
+
+    sent = Channel_Send(
+        &NetMsg_AppToNet,
+        CHANNEL_PRIO_NORMAL,
+        NET_MSG_REPLY_TYPE(type),
+        &reply,
+        sizeof(reply)
+    );
+    if (CHANNEL_E_OK != sent)
+    {
+        RepliesDropped++;
+    }
+}
+
+/* Erases the upload slot unless a job blocks it. */
+static void EthAppPort_HandlePrepare(const ChannelFrameType *frame)
+{
+    NetMsgFwPrepareType msg;
+    uint8_t blocked;
+    uint8_t prepared;
+
+    memcpy(&msg, frame->payload, sizeof(msg));
+
+    blocked = EthAppPort_BlockingJobs(NET_REQ_FW_PREPARE);
+    if (0U != blocked)
+    {
+        EthAppPort_Reply(
+            NET_REQ_FW_PREPARE,
+            msg.req_id,
+            NET_MSG_REPLY_BLOCKED,
+            blocked
+        );
+        return;
+    }
+
+    prepared = WebInterface_PrepareFirmwareUploadHook();
+    EthAppPort_Reply(
+        NET_REQ_FW_PREPARE,
+        msg.req_id,
+        (0U != prepared) ? NET_MSG_REPLY_OK : NET_MSG_REPLY_FAILED,
+        0U
+    );
+}
+
 static void EthAppPort_HandleFrame(const ChannelFrameType *frame)
 {
     switch (frame->type)
@@ -621,6 +690,9 @@ static void EthAppPort_HandleFrame(const ChannelFrameType *frame)
         }
         break;
     }
+    case NET_REQ_FW_PREPARE:
+        EthAppPort_HandlePrepare(frame);
+        break;
     default:
         break;
     }
@@ -633,14 +705,6 @@ void EthAppPort_Process(void)
     while (CHANNEL_E_OK == Channel_Receive(&NetMsg_NetToApp, &frame))
     {
         EthAppPort_HandleFrame(&frame);
-    }
-
-    if (Pending.prepare_upload)
-    {
-        Pending.prepare_upload = false;
-        EthAppPort_PrepareFirmwareUploadDone(
-            WebInterface_PrepareFirmwareUploadHook()
-        );
     }
 
     if (Pending.log_read)

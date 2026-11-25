@@ -24,10 +24,12 @@ typedef uint16_t NetMsgType;
 #define NET_EVT_SETTINGS ((NetMsgType)6U)
 /* Telemetry */
 #define NET_EVT_STATUS_WINDOW_REPORTED ((NetMsgType)7U)
-/* Requests. Not sent yet: for now they only key the blocking table, which
- * the web side checks before it starts the work. */
+/* Requests: each one gets exactly one reply (NetMsgReplyType), also when it
+ * is refused. The payload starts with the uint32_t req_id. */
 #define NET_REQ_FW_PREPARE ((NetMsgType)8U)
-#define NET_REQ_FW_APPLY   ((NetMsgType)9U)
+/* Not sent yet: only keys the blocking table, which the web side checks
+ * before it starts the work. */
+#define NET_REQ_FW_APPLY ((NetMsgType)9U)
 /* One past the last net -> app type: the length of the blocking table. */
 #define NET_MSG_TYPE_COUNT ((NetMsgType)10U)
 
@@ -69,6 +71,11 @@ typedef struct
     uint32_t snapshot_seq; /* of the snapshot the response was rendered from */
 } NetMsgStatusWindowReportedType;
 
+typedef struct
+{
+    uint32_t req_id;
+} NetMsgFwPrepareType;
+
 /* What the application did with a request. */
 typedef uint8_t NetMsgReplyStatusType;
 
@@ -96,6 +103,7 @@ _Static_assert(
     sizeof(NetMsgStatusWindowReportedType) <= CHANNEL_PAYLOAD_MAX,
     "size"
 );
+_Static_assert(sizeof(NetMsgFwPrepareType) <= CHANNEL_PAYLOAD_MAX, "size");
 _Static_assert(sizeof(NetMsgReplyType) == CHANNEL_PAYLOAD_MAX, "size");
 
 /* Network side -> application side. Only the network side sends, only the
