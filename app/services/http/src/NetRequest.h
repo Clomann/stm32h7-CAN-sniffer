@@ -18,6 +18,7 @@
 
 #include "Channel.h"
 #include "NetMsg.h"
+#include "fs_custom_internal.h"
 
 typedef uint8_t NetRequestStateType;
 
@@ -96,6 +97,9 @@ NetRequestStatusType NetRequest_Send(
 /* For done(): the answer to send, len bytes. data must stay unchanged until
  * the connection closes; the request stays bound until then. */
 void NetRequest_Respond(NetRequestType *req, const char *data, int len);
+
+/* Why the web side refuses, for a job mask: the lowest blocking job wins. */
+FsCustomReasonType NetRequest_BlockedReason(uint8_t blocked_by);
 
 /* --- EthAppPortNet_Process() --------------------------------------------- */
 

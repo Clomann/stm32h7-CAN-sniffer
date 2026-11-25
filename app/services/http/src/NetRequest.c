@@ -169,6 +169,31 @@ void NetRequest_Respond(NetRequestType *req, const char *data, int len)
     }
 }
 
+FsCustomReasonType NetRequest_BlockedReason(uint8_t blocked_by)
+{
+    for (uint32_t job = 0U; job < NET_MSG_JOB_COUNT; job++)
+    {
+        if (0U == (blocked_by & NET_MSG_JOB_BIT(job)))
+        {
+            continue;
+        }
+
+        switch (job)
+        {
+        case NET_MSG_JOB_LOGGING:
+            return FS_CUSTOM_REASON_LOGGER_RUNNING;
+        case NET_MSG_JOB_FW_VERIFY:
+            return FS_CUSTOM_REASON_VERIFY_RUNNING;
+        case NET_MSG_JOB_FW_WRITE:
+            return FS_CUSTOM_REASON_UPLOAD_RUNNING;
+        default:
+            return FS_CUSTOM_REASON_BUSY;
+        }
+    }
+
+    return FS_CUSTOM_REASON_BUSY;
+}
+
 void NetRequest_OnReply(uint16_t req_type, const NetMsgReplyType *reply)
 {
     /* Every reply returns its credit, also one whose owner is gone. */

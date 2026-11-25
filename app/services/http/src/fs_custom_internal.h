@@ -74,17 +74,8 @@ bool FsCustomIap_RenderStatus(
     size_t *payload_size
 );
 /* Deferred route: the request goes to the app at open, the page renders
- * when EthAppPort_PrepareFirmwareUploadDone() arrives. */
+ * when its reply arrives (NetRequest.c). */
 int FsCustomIap_OpenPrepare(struct fs_file *file, const char *name);
-bool FsCustomIap_OwnsFile(const struct fs_file *file);
-uint8_t FsCustomIap_CanRead(struct fs_file *file);
-uint8_t FsCustomIap_WaitRead(
-    struct fs_file *file,
-    void (*callback_fn)(void *arg),
-    void *callback_arg
-);
-int FsCustomIap_Read(struct fs_file *file, char *buffer, int count);
-void FsCustomIap_Close(struct fs_file *file);
 bool FsCustomIap_RenderApply(
     char *buffer,
     size_t buffer_size,

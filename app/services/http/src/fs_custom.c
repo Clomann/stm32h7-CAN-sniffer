@@ -7,6 +7,7 @@
 
 #include "fs_custom.h"
 #include "fs_custom_internal.h"
+#include "NetRequest.h"
 
 #define REDIRECT_REPLY(location)                                               \
     "HTTP/1.1 303 See Other\r\n"                                               \
@@ -301,14 +302,16 @@ int fs_open_custom(struct fs_file *file, const char *name)
     return 0; // Fallback to default file system
 }
 
-/* Asynchronous routes (deferred /iap/prepare, CAN.LOG download) own
- * file->pextension; everything else is ready at once and has no more data
- * than fs_open_custom() set up. */
+/* Asynchronous routes: a file with a request (deferred routes, NetRequest.c)
+ * or a CAN.LOG download (file->pextension); everything else is ready at once
+ * and has no more data than fs_open_custom() set up. */
 u8_t fs_canread_custom(struct fs_file *file)
 {
-    if (FsCustomIap_OwnsFile(file))
+    NetRequestType *req = NetRequest_FindFile(file);
+
+    if (NULL != req)
     {
-        return FsCustomIap_CanRead(file);
+        return NetRequest_CanRead(req);
     }
     return 1U;
 }
@@ -319,9 +322,11 @@ u8_t fs_wait_read_custom(
     void *callback_arg
 )
 {
-    if (FsCustomIap_OwnsFile(file))
+    NetRequestType *req = NetRequest_FindFile(file);
+
+    if (NULL != req)
     {
-        return FsCustomIap_WaitRead(file, callback_fn, callback_arg);
+        return NetRequest_WaitRead(req, callback_fn, callback_arg);
     }
     return 0U;
 }
@@ -334,16 +339,23 @@ int fs_read_async_custom(
     void *callback_arg
 )
 {
-    if (FsCustomIap_OwnsFile(file))
+    NetRequestType *req = NetRequest_FindFile(file);
+
+    if (NULL != req)
     {
-        return FsCustomIap_Read(file, buffer, count);
+        return NetRequest_Read(req, file, buffer, count);
     }
     return FsCustomLogs_Read(file, buffer, count, callback_fn, callback_arg);
 }
 
 void fs_close_custom(struct fs_file *file)
 {
-    FsCustomIap_Close(file);
+    NetRequestType *req = NetRequest_FindFile(file);
+
+    if (NULL != req)
+    {
+        NetRequest_Forget(req);
+    }
     FsCustomLogs_Close(file);
 }
 

@@ -168,7 +168,15 @@ void test_iap_apply_is_refused_while_an_upload_writes_the_slot(void);
 /* 14: asynchronous completion */
 void test_iap_prepare_waits_for_a_late_reply_and_others_are_served(void);
 void test_log_download_closed_by_the_client_cancels_the_pending_read(void);
+void test_iap_prepare_on_a_full_channel_is_sent_once_there_is_room(void);
 void test_iap_prepare_while_one_is_in_flight_answers_503_busy(void);
+void test_iap_prepare_reply_of_a_closed_request_does_not_complete_the_next(void
+);
+void test_iap_prepare_closed_while_waiting_to_be_sent_is_never_sent(void);
+void test_iap_prepare_waits_for_a_reply_credit(void);
+void test_iap_prepare_is_refused_by_the_app_when_logging_starts_after_the_check(
+    void
+);
 void test_iap_prepare_right_after_an_accepted_start_is_refused(void);
 
 /* 15: debug and error pages */
@@ -282,7 +290,17 @@ int main(void)
     RUN_ISOLATED(test_iap_prepare_waits_for_a_late_reply_and_others_are_served);
     RUN_ISOLATED(test_log_download_closed_by_the_client_cancels_the_pending_read
     );
+    RUN_ISOLATED(test_iap_prepare_on_a_full_channel_is_sent_once_there_is_room);
     RUN_ISOLATED(test_iap_prepare_while_one_is_in_flight_answers_503_busy);
+    RUN_ISOLATED(
+        test_iap_prepare_reply_of_a_closed_request_does_not_complete_the_next
+    );
+    RUN_ISOLATED(test_iap_prepare_closed_while_waiting_to_be_sent_is_never_sent
+    );
+    RUN_ISOLATED(test_iap_prepare_waits_for_a_reply_credit);
+    RUN_ISOLATED(
+        test_iap_prepare_is_refused_by_the_app_when_logging_starts_after_the_check
+    );
     RUN_ISOLATED(test_iap_prepare_right_after_an_accepted_start_is_refused);
     RUN_ISOLATED(test_logger_debug_and_errors_render_the_app_values);
     RUN_ISOLATED(
@@ -1795,6 +1813,9 @@ void test_log_download_closed_by_the_client_cancels_the_pending_read(void)
     TEST_ASSERT_EQUAL_UINT32(1U, test_app_hooks.log_file_close_calls);
 }
 
+/* Requests with replies: /iap/prepare is sent as NET_REQ_FW_PREPARE and its
+ * connection waits for the reply. */
+
 #define PREPARE_SLOT_ERASED    "{\"ok\":true,\"reason\":\"slot_erased\"}"
 #define PREPARE_LOGGER_RUNNING "{\"ok\":false,\"reason\":\"logger_running\"}"
 
@@ -1811,6 +1832,14 @@ static void prepare_start(TcpPeerType *conn, uint16_t port)
     sent = tcp_peer_send(conn, req, sizeof(req) - 1U);
     TEST_ASSERT_TRUE(sent);
     tcp_peer_run(100U);
+}
+
+/* Closes the connection while its answer is still out. */
+static void prepare_abort(TcpPeerType *conn)
+{
+    bool closed = tcp_peer_close(conn);
+
+    TEST_ASSERT_TRUE(closed);
 }
 
 /* Runs until the device has answered, closes, and checks the answer. */
@@ -1830,6 +1859,53 @@ static void prepare_finish(TcpPeerType *conn, const char *expected_body)
     TEST_ASSERT_EQUAL_UINT(200U, status);
     body = http_body(conn, &body_len);
     TEST_ASSERT_EQUAL_STRING(expected_body, body);
+}
+
+/* Fills the net -> app Channel while the application is paused. Stop, as a
+ * start would block a prepare (LOGGING). */
+static void fill_channel_with_stops(uint16_t first_port)
+{
+    static TcpPeerType conn;
+
+    for (uint32_t i = 0U; i < CHANNEL_SLOTS; i++)
+    {
+        unsigned status;
+        const char *text;
+        const char *location;
+
+        http_get(
+            &conn,
+            (uint16_t)(first_port + i),
+            "/cancontrol.cgi?action=Stop"
+        );
+        status = http_status(&conn);
+        TEST_ASSERT_EQUAL_UINT(303U, status);
+        text     = response_text(&conn);
+        location = strstr(text, "\r\nLocation: /can.shtml\r\n");
+        TEST_ASSERT_NOT_NULL(location);
+    }
+}
+
+/* A request that does not fit waits, bound to its connection, instead of
+ * being lost. */
+void test_iap_prepare_on_a_full_channel_is_sent_once_there_is_room(void)
+{
+    static TcpPeerType prepare;
+
+    test_app_hooks.tracer_running = 0U;
+
+    bring_up_for_tcp();
+    tcp_peer_pause_app(true);
+    fill_channel_with_stops(50500U);
+    prepare_start(&prepare, 50510U);
+    tcp_peer_run(1000U);
+    TEST_ASSERT_FALSE(prepare.fin_received);
+    TEST_ASSERT_EQUAL_size_t(0U, prepare.rx_len);
+
+    tcp_peer_pause_app(false);
+    prepare_finish(&prepare, PREPARE_SLOT_ERASED);
+    TEST_ASSERT_EQUAL_UINT32(CHANNEL_SLOTS, test_app_hooks.get_action_calls);
+    TEST_ASSERT_EQUAL_UINT32(1U, test_app_hooks.prepare_fw_upload_calls);
 }
 
 void test_iap_prepare_while_one_is_in_flight_answers_503_busy(void)
@@ -1860,6 +1936,105 @@ void test_iap_prepare_while_one_is_in_flight_answers_503_busy(void)
     tcp_peer_pause_app(false);
     prepare_finish(&first, PREPARE_SLOT_ERASED);
     TEST_ASSERT_EQUAL_UINT32(1U, test_app_hooks.prepare_fw_upload_calls);
+}
+
+/* A's erase fails and A closes before its reply is drained; B is sent
+ * meanwhile. A's late reply must be dropped by its id. */
+void test_iap_prepare_reply_of_a_closed_request_does_not_complete_the_next(void)
+{
+    static TcpPeerType a;
+    static TcpPeerType b;
+
+    test_app_hooks.tracer_running           = 0U;
+    test_app_hooks.prepare_fw_upload_result = 0U;
+
+    bring_up_for_tcp();
+    tcp_peer_pause_net(true);
+    prepare_start(&a, 50530U);
+    TEST_ASSERT_EQUAL_UINT32(1U, test_app_hooks.prepare_fw_upload_calls);
+    prepare_abort(&a);
+
+    test_app_hooks.prepare_fw_upload_result = 1U;
+    prepare_start(&b, 50531U);
+    TEST_ASSERT_EQUAL_UINT32(2U, test_app_hooks.prepare_fw_upload_calls);
+
+    tcp_peer_pause_net(false);
+    prepare_finish(&b, PREPARE_SLOT_ERASED);
+}
+
+/* The request lives as long as its connection (D10). */
+void test_iap_prepare_closed_while_waiting_to_be_sent_is_never_sent(void)
+{
+    static TcpPeerType prepare;
+
+    test_app_hooks.tracer_running = 0U;
+
+    bring_up_for_tcp();
+    tcp_peer_pause_app(true);
+    fill_channel_with_stops(50540U);
+    prepare_start(&prepare, 50550U);
+    prepare_abort(&prepare);
+
+    tcp_peer_pause_app(false);
+    tcp_peer_run(1000U);
+    TEST_ASSERT_EQUAL_UINT32(CHANNEL_SLOTS, test_app_hooks.get_action_calls);
+    TEST_ASSERT_EQUAL_UINT32(0U, test_app_hooks.prepare_fw_upload_calls);
+}
+
+/* Replies cannot be lost: while as many requests wait for their reply as the
+ * reply ring holds (here: their owners are gone, the replies not drained),
+ * the next request waits for a credit; sent, its reply would find no room. */
+void test_iap_prepare_waits_for_a_reply_credit(void)
+{
+    static TcpPeerType closed;
+    static TcpPeerType waiting;
+
+    test_app_hooks.tracer_running = 0U;
+
+    bring_up_for_tcp();
+    tcp_peer_pause_net(true);
+    for (uint32_t i = 0U; i < CHANNEL_SLOTS; i++)
+    {
+        prepare_start(&closed, (uint16_t)(50560U + i));
+        prepare_abort(&closed);
+    }
+    TEST_ASSERT_EQUAL_UINT32(
+        CHANNEL_SLOTS,
+        test_app_hooks.prepare_fw_upload_calls
+    );
+
+    prepare_start(&waiting, 50570U);
+    TEST_ASSERT_EQUAL_UINT32(
+        CHANNEL_SLOTS,
+        test_app_hooks.prepare_fw_upload_calls
+    );
+
+    tcp_peer_pause_net(false);
+    prepare_finish(&waiting, PREPARE_SLOT_ERASED);
+    TEST_ASSERT_EQUAL_UINT32(
+        CHANNEL_SLOTS + 1U,
+        test_app_hooks.prepare_fw_upload_calls
+    );
+}
+
+/* The application has the final say: the logger starts after the web side
+ * checked the snapshot, so only the application's check can refuse. */
+void test_iap_prepare_is_refused_by_the_app_when_logging_starts_after_the_check(
+    void
+)
+{
+    static TcpPeerType prepare;
+
+    test_app_hooks.tracer_running = 0U;
+
+    bring_up_for_tcp();
+    tcp_peer_pause_app(true);
+    prepare_start(&prepare, 50580U);
+    test_app_hooks.tracer_running = 1U;
+
+    tcp_peer_pause_app(false);
+    prepare_finish(&prepare, PREPARE_LOGGER_RUNNING);
+    TEST_ASSERT_EQUAL_UINT32(0U, test_app_hooks.prepare_fw_upload_calls);
 }
 
 /* An accepted start counts as logging at once (D13), before the tracer runs:
