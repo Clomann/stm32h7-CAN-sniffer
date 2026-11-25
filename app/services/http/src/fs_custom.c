@@ -37,6 +37,18 @@ typedef struct
             sizeof(REDIRECT_REPLY(location)) - 1U                              \
     }
 
+/* A request of this kind is still in progress: one constant response, with
+ * its own header. */
+#define BUSY_REPLY                                                             \
+    "HTTP/1.1 503 Service Unavailable\r\n"                                     \
+    "Content-Type: application/json\r\n"                                       \
+    "Retry-After: 2\r\n"                                                       \
+    "Connection: close\r\n"                                                    \
+    "\r\n"                                                                     \
+    "{\"ok\":false,\"reason\":\"" FS_CUSTOM_REASON_TOKEN_BUSY "\"}"
+
+static const char FsCustomBusy[] = BUSY_REPLY;
+
 static const FsCustomRedirectType FsCustomRedirects[] = {
     FS_CUSTOM_REDIRECT(FS_CUSTOM_REASON_NONE, "/can.shtml"),
     FS_CUSTOM_REDIRECT(
@@ -106,6 +118,17 @@ int FsCustom_OpenRedirect(struct fs_file *file, FsCustomReasonType reason)
 #if LWIP_HTTPD_CUSTOM_FILES
     file->is_custom_file = 1;
 #endif
+    return 1;
+}
+
+int FsCustom_OpenBusy(struct fs_file *file)
+{
+    file->data = FsCustomBusy;
+    file->len  = (int)(sizeof(FsCustomBusy) - 1U);
+    file->flags =
+        FS_FILE_FLAGS_HEADER_INCLUDED | FS_FILE_FLAGS_HEADER_PERSISTENT;
+    file->index          = 0;
+    file->is_custom_file = 1;
     return 1;
 }
 
