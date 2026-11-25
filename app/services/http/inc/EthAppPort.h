@@ -11,6 +11,10 @@
  * implements the other functions directly. Telemetry and state are read from
  * the snapshot the application side publishes.
  *
+ * What the application may refuse is a NetMsg request (EthAppPort_SendRequest,
+ * through NetRequest.c): the application answers it with a reply over a second
+ * Channel, which EthAppPortNet_Process() drains on the network side.
+ *
  * Requests (EthAppPort_Request*) only queue work. The application completes
  * them later from EthAppPort_Process() by calling the matching *Done
  * function, which the web side implements; never from inside the request. */
@@ -87,6 +91,15 @@ EthAppPort_FwIngestFinish(UpdateIngestPipelineContextType *context);
 UpdateIngestPipelineStatusType
 EthAppPort_FwIngestAbort(UpdateIngestPipelineContextType *context);
 
+/* --- Requests ----------------------------------------------------------- */
+
+/* Sends a request (a NET_REQ_* type; the payload starts with its uint32_t
+ * req_id). The application side answers every request with exactly one reply,
+ * also when it refuses it. NetRequest.c owns the ids and the reply credits.
+ * ETH_APP_PORT_NOT_OK: not sent (Channel full). */
+EthAppPortStatusType
+EthAppPort_SendRequest(uint16_t type, const void *payload, uint16_t len);
+
 /* --- Telemetry and state (snapshot) ------------------------------------- */
 
 /* The latest snapshot. NetMsgStateType is current as of the application side's
@@ -112,6 +125,14 @@ EthAppPortStatusType EthAppPort_LogFileOpen(const char *name, uint32_t *size);
 void EthAppPort_RequestLogFileRead(char *data, uint32_t len);
 void EthAppPort_LogFileReadDone(EthAppPortStatusType status);
 void EthAppPort_LogFileClose(void);
+
+/* --- Network side -------------------------------------------------------- */
+
+/* Drains the replies of the application side and hands them to the requests
+ * that wait for them, then sends requests that waited for room (D9). Called by
+ * the task that owns the network side, after EthAbs_Poll() and not hidden in
+ * it: Core0Task0's loop as long as both sides run there, NetTask later. */
+void EthAppPortNet_Process(void);
 
 /* --- Application side ---------------------------------------------------- */
 

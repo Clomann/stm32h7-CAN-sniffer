@@ -27,6 +27,7 @@ static struct
 } Peer;
 
 static bool AppPaused;
+static bool NetPaused;
 
 /* Sequence number comparison modulo 2^32. */
 static bool seq_after(uint32_t a, uint32_t b)
@@ -245,6 +246,10 @@ void tcp_peer_run(uint32_t ms)
     {
         test_eth_tick_advance(TCP_PEER_STEP_MS);
         EthAbs_Poll();
+        if (!NetPaused)
+        {
+            EthAppPortNet_Process();
+        }
         if (!AppPaused)
         {
             EthAppPort_Process();
@@ -256,6 +261,11 @@ void tcp_peer_run(uint32_t ms)
 void tcp_peer_pause_app(bool paused)
 {
     AppPaused = paused;
+}
+
+void tcp_peer_pause_net(bool paused)
+{
+    NetPaused = paused;
 }
 
 void tcp_peer_syn(TcpPeerType *conn, uint16_t port)

@@ -589,6 +589,7 @@ static void Core0Task0Main(void *parameters)
         uint8_t canConfigChanged = 0U;
 
         EthAbs_Poll();
+        EthAppPortNet_Process();
         EthAppPort_Process();
         if (AppCtrlData.canTracerActionPending)
         {

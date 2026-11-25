@@ -72,6 +72,7 @@ add_library(eth STATIC
     ${HTTP_DIR}/src/httpd_settings.c
     ${HTTP_DIR}/src/lwip.c
     ${HTTP_DIR}/src/NetMsg.c
+    ${HTTP_DIR}/src/NetRequest.c
     ${HTTP_DIR}/src/EthAppPortNet.c
     ${HTTP_DIR}/src/tcp_echoserver.c
     ${REPO_ROOT}/app/cores/cm7/Src/EthAppPort.c

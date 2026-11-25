@@ -2,11 +2,15 @@
  * one encodes its arguments into a NetMsg and sends it to the application
  * side, which handles it in EthAppPort_Process(). The other port functions
  * are direct calls in app/cores/cm7/Src/EthAppPort.c, except the snapshot, which
- * is read here. */
+ * is read here. Replies are drained here and handed to NetRequest.c; this file
+ * only moves frames. */
 
 #include "EthAppPort.h"
 
+#include <string.h>
+
 #include "NetMsg.h"
+#include "NetRequest.h"
 #include "memory_sections.h"
 
 /* Events lost to a full channel; read with the debugger. */
@@ -98,6 +102,40 @@ void EthAppPort_RequestFirmwareVerify(void)
 void EthAppPort_RequestFirmwareApply(void)
 {
     EthAppPortNet_SendEvent(NET_EVT_CMD_FW_APPLY, NULL, 0U);
+}
+
+/* --- Requests ----------------------------------------------------------- */
+
+EthAppPortStatusType
+EthAppPort_SendRequest(uint16_t type, const void *payload, uint16_t len)
+{
+    /* Not an event: a request that does not fit waits, it is not dropped. */
+    ChannelStatusType status =
+        Channel_Send(&NetMsg_NetToApp, CHANNEL_PRIO_NORMAL, type, payload, len);
+
+    return EthAppPortNet_Status(status);
+}
+
+void EthAppPortNet_Process(void)
+{
+    ChannelFrameType frame;
+
+    while (CHANNEL_E_OK == Channel_Receive(&NetMsg_AppToNet, &frame))
+    {
+        NetMsgReplyType reply;
+        uint16_t req_type;
+
+        if (frame.type < NET_MSG_REPLY_BASE)
+        {
+            continue; /* not a reply: nothing on this Channel sends one */
+        }
+
+        req_type = (uint16_t)(frame.type - NET_MSG_REPLY_BASE);
+        memcpy(&reply, frame.payload, sizeof(reply));
+        NetRequest_OnReply(req_type, &reply);
+    }
+
+    NetRequest_Process();
 }
 
 /* --- Telemetry and state ------------------------------------------------ */

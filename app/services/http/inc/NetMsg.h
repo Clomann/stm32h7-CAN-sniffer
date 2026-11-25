@@ -31,6 +31,17 @@ typedef uint16_t NetMsgType;
 /* One past the last net -> app type: the length of the blocking table. */
 #define NET_MSG_TYPE_COUNT ((NetMsgType)10U)
 
+/* Replies (app -> net) lie outside the net -> app range, so a frame on the
+ * wrong Channel is obvious: reply type = NET_MSG_REPLY_BASE + request type. */
+#define NET_MSG_REPLY_BASE ((NetMsgType)0x100U)
+#define NET_MSG_REPLY_TYPE(req_type)                                           \
+    ((NetMsgType)(NET_MSG_REPLY_BASE + (req_type)))
+
+_Static_assert(
+    NET_MSG_TYPE_COUNT <= NET_MSG_REPLY_BASE,
+    "request types overlap the replies"
+);
+
 typedef struct
 {
     uint8_t action; /* 0 = stop logging, 1 = start logging */
@@ -58,6 +69,26 @@ typedef struct
     uint32_t snapshot_seq; /* of the snapshot the response was rendered from */
 } NetMsgStatusWindowReportedType;
 
+/* What the application did with a request. */
+typedef uint8_t NetMsgReplyStatusType;
+
+#define NET_MSG_REPLY_OK      ((NetMsgReplyStatusType)0U) /* accepted; done */
+#define NET_MSG_REPLY_BLOCKED ((NetMsgReplyStatusType)1U) /* see blocked_by */
+#define NET_MSG_REPLY_FAILED  ((NetMsgReplyStatusType)2U) /* see reason */
+
+/* One reply envelope for all requests. For a short request (prepare) it is
+ * the result; for a long job only accepted or refused, its progress stays in
+ * the snapshot. */
+typedef struct
+{
+    uint32_t req_id; /* of the request */
+    NetMsgReplyStatusType status;
+    uint8_t blocked_by; /* job mask (NET_MSG_JOB_BIT), NET_MSG_REPLY_BLOCKED */
+    uint8_t reason; /* request-specific, NET_MSG_REPLY_FAILED only */
+    uint8_t reserved;
+    uint8_t data[56]; /* request-specific */
+} NetMsgReplyType;
+
 _Static_assert(sizeof(NetMsgCmdActionType) <= CHANNEL_PAYLOAD_MAX, "size");
 _Static_assert(sizeof(NetMsgCmdFormatType) <= CHANNEL_PAYLOAD_MAX, "size");
 _Static_assert(sizeof(NetMsgSettingsType) <= CHANNEL_PAYLOAD_MAX, "size");
@@ -65,10 +96,16 @@ _Static_assert(
     sizeof(NetMsgStatusWindowReportedType) <= CHANNEL_PAYLOAD_MAX,
     "size"
 );
+_Static_assert(sizeof(NetMsgReplyType) == CHANNEL_PAYLOAD_MAX, "size");
 
 /* Network side -> application side. Only the network side sends, only the
  * application side (EthAppPort_Process) receives. */
 extern ChannelType NetMsg_NetToApp;
+
+/* Application side -> network side: the replies to requests. Only the
+ * application side sends (EthAppPort_Process), only the network side receives
+ * (EthAppPortNet_Process). */
+extern ChannelType NetMsg_AppToNet;
 
 void NetMsg_Init(void);
 

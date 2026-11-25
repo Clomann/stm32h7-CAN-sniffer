@@ -41,6 +41,7 @@ list(APPEND sources_SRCS
     ${CMAKE_CURRENT_SOURCE_DIR}/services/http/src/httpd_settings.c
     ${CMAKE_CURRENT_SOURCE_DIR}/services/http/src/lwip.c
     ${CMAKE_CURRENT_SOURCE_DIR}/services/http/src/NetMsg.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/services/http/src/NetRequest.c
     ${CMAKE_CURRENT_SOURCE_DIR}/services/http/src/EthAppPortNet.c
     ${CMAKE_CURRENT_SOURCE_DIR}/services/http/src/tcp_echoserver.c
 )
