@@ -31,11 +31,17 @@ bool FsCustom_AppendJson(
 struct fs_file;
 
 /* Why the web side refused a request. A code inside the firmware; the client
- * sees a token for it (the ?msg= of a form redirect). */
+ * sees a token for it (the JSON "reason" of the IAP routes, the ?msg= of a
+ * form redirect). */
 typedef uint8_t FsCustomReasonType;
 
-#define FS_CUSTOM_REASON_NONE ((FsCustomReasonType)0U) /* not refused */
-#define FS_CUSTOM_REASON_BUSY ((FsCustomReasonType)1U)
+#define FS_CUSTOM_REASON_NONE           ((FsCustomReasonType)0U) /* not refused */
+#define FS_CUSTOM_REASON_BUSY           ((FsCustomReasonType)1U)
+#define FS_CUSTOM_REASON_LOGGER_RUNNING ((FsCustomReasonType)2U)
+
+/* The token the client sees for a reason; NULL for one without a token
+ * (FS_CUSTOM_REASON_NONE, an unknown code). */
+const char *FsCustom_ReasonToken(FsCustomReasonType reason);
 
 /* Opens the response of a form route: a 303 to /can.shtml, with
  * ?msg=<token> for a refused request (FS_CUSTOM_REASON_NONE: no parameter).

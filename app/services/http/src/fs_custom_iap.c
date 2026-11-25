@@ -10,6 +10,7 @@
 #include "fs_custom_internal.h"
 #include "httpd_post.h"
 #include "EthAppPort.h"
+#include "NetMsg.h"
 
 #ifndef APP_VERSION
 #define APP_VERSION "0.0.0-unknown"
@@ -183,6 +184,38 @@ bool FsCustomIap_RenderStatus(
     return true;
 }
 
+/* The reason for a refusal by the blocking table: the lowest running job
+ * that blocks. */
+static FsCustomReasonType FsCustomIap_BlockedReason(uint8_t blocked)
+{
+    for (uint32_t job = 0U; job < NET_MSG_JOB_COUNT; job++)
+    {
+        if (0U == (blocked & NET_MSG_JOB_BIT(job)))
+        {
+            continue;
+        }
+
+        switch (job)
+        {
+        case NET_MSG_JOB_LOGGING:
+            return FS_CUSTOM_REASON_LOGGER_RUNNING;
+        default:
+            return FS_CUSTOM_REASON_BUSY;
+        }
+    }
+
+    return FS_CUSTOM_REASON_BUSY;
+}
+
+/* The JSON "reason" of a refusal by the blocking table. */
+static const char *FsCustomIap_BlockedToken(uint8_t blocked)
+{
+    FsCustomReasonType reason = FsCustomIap_BlockedReason(blocked);
+    const char *token         = FsCustom_ReasonToken(reason);
+
+    return (NULL != token) ? token : "internal_error";
+}
+
 /* /iap/prepare is a deferred route: the erase runs in the application,
  * the connection waits until EthAppPort_PrepareFirmwareUploadDone(). One
  * request at a time; a second one meanwhile gets "busy". */
@@ -221,6 +254,8 @@ static void FsCustomIap_FinishPrepare(const char *ok_text, const char *reason)
 int FsCustomIap_OpenPrepare(struct fs_file *file, const char *name)
 {
     const NetMsgSnapshotType *snapshot;
+    const char *reason;
+    uint8_t blocked;
 
     (void)name;
 
@@ -251,9 +286,12 @@ int FsCustomIap_OpenPrepare(struct fs_file *file, const char *name)
     file->index      = 0;
     file->pextension = &IapPrepare;
 
-    if (0u != snapshot->state.tracer_running)
+    /* A hint: the application checks again once prepare is a request. */
+    blocked = NetMsg_BlockingJobs(NET_REQ_FW_PREPARE, &snapshot->state);
+    if (0u != blocked)
     {
-        FsCustomIap_FinishPrepare("false", "logger_running");
+        reason = FsCustomIap_BlockedToken(blocked);
+        FsCustomIap_FinishPrepare("false", reason);
     }
     else
     {
@@ -343,18 +381,20 @@ bool FsCustomIap_RenderApply(
     const NetMsgStateType *state;
     const char *reason  = "internal_error";
     const char *ok_text = "false";
-    int n               = 0;
+    uint8_t blocked;
+    int n = 0;
 
     if (NULL == snapshot)
     {
         return false;
     }
 
-    state = &snapshot->state;
+    state   = &snapshot->state;
+    blocked = NetMsg_BlockingJobs(NET_REQ_FW_APPLY, state);
 
-    if (0u != state->tracer_running)
+    if (0u != blocked)
     {
-        reason = "logger_running";
+        reason = FsCustomIap_BlockedToken(blocked);
     }
     else if (0u == state->fw_verified)
     {

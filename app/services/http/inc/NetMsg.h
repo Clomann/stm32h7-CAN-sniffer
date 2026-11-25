@@ -10,7 +10,8 @@
 #include "Channel.h"
 #include "NetMsgSnapshot.h"
 
-/* Frame types. Net -> app events are NET_EVT_*. */
+/* Frame types, one dense range for net -> app: events are NET_EVT_*,
+ * requests NET_REQ_*. */
 typedef uint16_t NetMsgType;
 
 /* Commands (fire and forget) */
@@ -23,6 +24,12 @@ typedef uint16_t NetMsgType;
 #define NET_EVT_SETTINGS ((NetMsgType)6U)
 /* Telemetry */
 #define NET_EVT_STATUS_WINDOW_REPORTED ((NetMsgType)7U)
+/* Requests. Not sent yet: for now they only key the blocking table, which
+ * the web side checks before it starts the work. */
+#define NET_REQ_FW_PREPARE ((NetMsgType)8U)
+#define NET_REQ_FW_APPLY   ((NetMsgType)9U)
+/* One past the last net -> app type: the length of the blocking table. */
+#define NET_MSG_TYPE_COUNT ((NetMsgType)10U)
 
 typedef struct
 {
@@ -64,6 +71,11 @@ _Static_assert(
 extern ChannelType NetMsg_NetToApp;
 
 void NetMsg_Init(void);
+
+/* Bit mask (NET_MSG_JOB_BIT) of the running jobs in state that block a
+ * message of this type; 0 = free. An unknown type or a NULL state returns
+ * all bits (fails closed). */
+uint8_t NetMsg_BlockingJobs(uint16_t type, const NetMsgStateType *state);
 
 /* The snapshot, one writer (application side) and one reader (network side).
  * The writer fills the buffer the reader is not using, then publishes it. */

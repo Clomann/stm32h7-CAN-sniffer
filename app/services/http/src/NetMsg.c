@@ -16,6 +16,46 @@ static struct
     NetMsgSnapshotType buffers[2U];
 } Snapshot RAM_DTC_SECTION;
 
+/* Which running jobs block which message (D12, D13). Policy written in
+ * source: only requests get rows, each row comes with the job or message it
+ * concerns, and each bit has an E2E test. */
+#define NET_MSG_JOBS_DEFINED (NET_MSG_JOB_BIT(NET_MSG_JOB_LOGGING))
+
+/* Prepare: no slot erase while logging. */
+#define NET_MSG_BLOCKED_FW_PREPARE (NET_MSG_JOB_BIT(NET_MSG_JOB_LOGGING))
+_Static_assert(
+    (NET_MSG_BLOCKED_FW_PREPARE & ~NET_MSG_JOBS_DEFINED) == 0U,
+    "undefined job"
+);
+
+/* Apply: no reboot while logging. */
+#define NET_MSG_BLOCKED_FW_APPLY (NET_MSG_JOB_BIT(NET_MSG_JOB_LOGGING))
+_Static_assert(
+    (NET_MSG_BLOCKED_FW_APPLY & ~NET_MSG_JOBS_DEFINED) == 0U,
+    "undefined job"
+);
+
+/* One row per net -> app type, positional, in NetMsgType order: a missing row
+ * changes the length and fails the assert below. */
+static const uint8_t NetMsgBlockedBy[] = {
+    /* 0, unused                      */ 0U,
+    /* NET_EVT_CMD_ACTION             */ 0U,
+    /* NET_EVT_CMD_FORMAT             */ 0U,
+    /* NET_EVT_CMD_FW_VERIFY_RESET    */ 0U,
+    /* NET_EVT_CMD_FW_VERIFY          */ 0U,
+    /* NET_EVT_CMD_FW_APPLY           */ 0U,
+    /* NET_EVT_SETTINGS               */ 0U,
+    /* NET_EVT_STATUS_WINDOW_REPORTED */ 0U,
+    /* NET_REQ_FW_PREPARE             */ NET_MSG_BLOCKED_FW_PREPARE,
+    /* NET_REQ_FW_APPLY               */ NET_MSG_BLOCKED_FW_APPLY,
+};
+
+_Static_assert(
+    sizeof(NetMsgBlockedBy) == NET_MSG_TYPE_COUNT,
+    "a row for every message type"
+);
+_Static_assert(NET_MSG_JOB_COUNT <= 8U, "job masks are uint8_t");
+
 void NetMsg_Init(void)
 {
     Channel_Init(&NetMsg_NetToApp);
@@ -35,6 +75,26 @@ void NetMsg_SnapshotPublish(void)
 uint32_t NetMsg_SnapshotSeq(void)
 {
     return __atomic_load_n(&Snapshot.seq, __ATOMIC_ACQUIRE);
+}
+
+uint8_t NetMsg_BlockingJobs(uint16_t type, const NetMsgStateType *state)
+{
+    uint8_t running = 0U;
+
+    if ((NULL == state) || (type >= NET_MSG_TYPE_COUNT))
+    {
+        return UINT8_MAX;
+    }
+
+    for (uint32_t job = 0U; job < NET_MSG_JOB_COUNT; job++)
+    {
+        if (NET_MSG_JOB_RUNNING == state->jobs[job])
+        {
+            running |= NET_MSG_JOB_BIT(job);
+        }
+    }
+
+    return (uint8_t)(NetMsgBlockedBy[type] & running);
 }
 
 uint32_t NetMsg_SnapshotRead(NetMsgSnapshotType *out)

@@ -276,6 +276,19 @@ static void EthAppPort_ReadCard(NetMsgCardType *card)
     }
 }
 
+static uint8_t EthAppPort_JobState(bool running)
+{
+    return running ? NET_MSG_JOB_RUNNING : NET_MSG_JOB_IDLE;
+}
+
+/* After the rest of the state: LOGGING builds on it. */
+static void EthAppPort_ReadJobs(NetMsgStateType *state)
+{
+    bool logging = (0U != state->tracer_running);
+
+    state->jobs[NET_MSG_JOB_LOGGING] = EthAppPort_JobState(logging);
+}
+
 static void EthAppPort_ReadState(NetMsgStateType *state)
 {
     uint32_t verify_processed;
@@ -311,6 +324,7 @@ static void EthAppPort_ReadState(NetMsgStateType *state)
     );
     state->fw_verified = WebInterface_IsFirmwareVerifiedHook();
     EthAppPort_ReadCard(&state->card);
+    EthAppPort_ReadJobs(state);
 }
 
 static void EthAppPort_CopyErrorEntry(

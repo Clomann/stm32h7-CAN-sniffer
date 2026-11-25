@@ -155,6 +155,18 @@ typedef struct
 
 _Static_assert(sizeof(NetMsgCardType) == 24U, "NetMsgCardType has padding");
 
+/* Long-running jobs of the application side, published in
+ * NetMsgStateType.jobs[], indexed by job ID. Which job blocks which request is
+ * NetMsg_BlockingJobs() (NetMsg.c). A job ID exists only once application code
+ * sets it; free slots stay unnamed. */
+#define NET_MSG_JOB_LOGGING 0U /* the CAN logger records */
+#define NET_MSG_JOB_COUNT   8U /* capacity; job masks are uint8_t */
+
+#define NET_MSG_JOB_IDLE    0U
+#define NET_MSG_JOB_RUNNING 1U
+
+#define NET_MSG_JOB_BIT(job) ((uint8_t)(1U << (job)))
+
 /* Discrete state: a change is published at once. Compared as a whole, so it
  * must have no padding. */
 typedef struct
@@ -176,9 +188,10 @@ typedef struct
     uint8_t fw_verified;
     uint8_t reserved;
     NetMsgCardType card;
+    uint8_t jobs[NET_MSG_JOB_COUNT]; /* NET_MSG_JOB_IDLE / _RUNNING */
 } NetMsgStateType;
 
-_Static_assert(sizeof(NetMsgStateType) == 64U, "NetMsgStateType has padding");
+_Static_assert(sizeof(NetMsgStateType) == 72U, "NetMsgStateType has padding");
 
 typedef struct
 {
