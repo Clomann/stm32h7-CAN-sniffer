@@ -4,9 +4,10 @@
 
 #include "memory_sections.h"
 
-/* RAM_D2 is full; the channel is CPU-only, so it lives in DTCM. Not
+/* RAM_D2 is full; the channels are CPU-only, so they live in DTCM. Not
  * zero-initialised (NOLOAD): NetMsg_Init() must run before the first send. */
 ChannelType NetMsg_NetToApp RAM_DTC_SECTION;
+ChannelType NetMsg_AppToNet RAM_DTC_SECTION;
 
 /* seq is free-running; buffers[seq & 1] is the latest snapshot. Same placement
  * as the channel. */
@@ -70,6 +71,7 @@ _Static_assert(NET_MSG_JOB_COUNT <= 8U, "job masks are uint8_t");
 void NetMsg_Init(void)
 {
     Channel_Init(&NetMsg_NetToApp);
+    Channel_Init(&NetMsg_AppToNet);
     memset(&Snapshot, 0, sizeof(Snapshot));
 }
 

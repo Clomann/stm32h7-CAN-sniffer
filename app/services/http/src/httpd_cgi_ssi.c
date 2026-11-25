@@ -25,6 +25,7 @@
 #include "EthAppPort.h"
 #include "fs_custom.h"
 #include "httpd_settings.h"
+#include "NetRequest.h"
 
 #include <string.h>
 #include <stdlib.h>
@@ -129,6 +130,9 @@ const char *app_control_cgi_handler(
 void http_server_init(void)
 {
     uint8_t HandlerCount;
+
+    /* Before httpd can open a deferred route */
+    NetRequest_Init();
 
     /* Httpd Init */
     httpd_init();
