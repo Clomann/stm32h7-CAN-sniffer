@@ -159,7 +159,7 @@ _Static_assert(sizeof(NetMsgCardType) == 24U, "NetMsgCardType has padding");
  * NetMsgStateType.jobs[], indexed by job ID. Which job blocks which request is
  * NetMsg_BlockingJobs() (NetMsg.c). A job ID exists only once application code
  * sets it; free slots stay unnamed. */
-#define NET_MSG_JOB_LOGGING   0U /* the CAN logger records */
+#define NET_MSG_JOB_LOGGING   0U /* the CAN logger records or will start */
 #define NET_MSG_JOB_FW_VERIFY 1U /* a firmware image is being verified */
 #define NET_MSG_JOB_FW_WRITE  2U /* an upload is writing the slot */
 #define NET_MSG_JOB_COUNT     8U /* capacity; job masks are uint8_t */

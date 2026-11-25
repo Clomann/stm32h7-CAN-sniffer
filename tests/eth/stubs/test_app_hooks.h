@@ -33,6 +33,7 @@ typedef struct
     uint32_t fw_verify_processed;
     uint32_t fw_verify_total;
     uint8_t fw_write_active; /* an upload is writing the slot */
+    uint8_t log_start_pending; /* a start was accepted, the tracer not yet up */
     uint32_t settings_apply_calls;
 
     /* Telemetry (CanLogManager.c) */

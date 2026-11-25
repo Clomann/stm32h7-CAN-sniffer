@@ -807,6 +807,14 @@ uint8_t WebInterface_IsFirmwareVerifiedHook(void)
     return Iap_IsVerified();
 }
 
+uint8_t WebInterface_IsLogStartPendingHook(void)
+{
+    return (AppCtrlData.canTracerActionPending
+            && AppCtrlData.requestedRunCanTracer)
+               ? 1u
+               : 0u;
+}
+
 uint8_t WebInterface_IsFirmwareWriteActiveHook(void)
 {
     return Iap_IsWriteActive();

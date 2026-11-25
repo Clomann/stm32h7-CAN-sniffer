@@ -38,10 +38,13 @@ void test_app_hooks_reset(void)
 
 /* ===== WebInterface hooks ===== */
 
+/* Like Core0Task0: an accepted start is pending until the tracer runs, which
+ * a test sets through tracer_running. A stop ends a pending start. */
 void WebInterface_GetActionHook(uint8_t action)
 {
     test_app_hooks.get_action_calls++;
-    test_app_hooks.last_action = action;
+    test_app_hooks.last_action       = action;
+    test_app_hooks.log_start_pending = (0U != action) ? 1U : 0U;
 }
 
 void WebInterface_RequestFormattingHook(
@@ -80,6 +83,11 @@ void WebInterface_GetFirmwareVerifyStatusHook(
 uint8_t WebInterface_IsFirmwareVerifiedHook(void)
 {
     return test_app_hooks.fw_verified;
+}
+
+uint8_t WebInterface_IsLogStartPendingHook(void)
+{
+    return test_app_hooks.log_start_pending;
 }
 
 uint8_t WebInterface_IsFirmwareWriteActiveHook(void)
