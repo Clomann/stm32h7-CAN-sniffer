@@ -215,6 +215,11 @@ uint8_t Iap_IsVerified(void)
     return (IapVerifyRuntime.state == IAP_VERIFY_STATE_VERIFIED) ? 1u : 0u;
 }
 
+uint8_t Iap_IsWriteActive(void)
+{
+    return IapWriterContext.active ? 1u : 0u;
+}
+
 IapPrepareStatusType Iap_PrepareUploadSlot(void)
 {
     IapWriterStorageStatusType storage_status = IAP_WRITER_STORAGE_E_OK;

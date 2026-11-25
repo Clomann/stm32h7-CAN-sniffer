@@ -59,6 +59,14 @@ void WebInterface_GetFirmwareVerifyStatusHook(
 uint8_t WebInterface_IsFirmwareVerifiedHook(void);
 
 /**
+ * @brief Check whether an upload is writing the firmware slot.
+ *
+ * @retval 1 The slot is being written.
+ * @retval 0 No upload is writing.
+ */
+uint8_t WebInterface_IsFirmwareWriteActiveHook(void);
+
+/**
  * @brief Prepare the firmware upload target before receiving data.
  *
  * @retval 1 Upload target is ready.

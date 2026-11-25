@@ -18,6 +18,8 @@
 /* The tokens the client sees for the FS_CUSTOM_REASON_* codes. */
 #define FS_CUSTOM_REASON_TOKEN_BUSY           "busy"
 #define FS_CUSTOM_REASON_TOKEN_LOGGER_RUNNING "logger_running"
+#define FS_CUSTOM_REASON_TOKEN_VERIFY_RUNNING "verify_running"
+#define FS_CUSTOM_REASON_TOKEN_UPLOAD_RUNNING "upload_running"
 
 /* One constant response per reason: httpd sends file data without copying
  * it, so a response rendered into a shared buffer could change while an
@@ -115,6 +117,10 @@ const char *FsCustom_ReasonToken(FsCustomReasonType reason)
         return FS_CUSTOM_REASON_TOKEN_BUSY;
     case FS_CUSTOM_REASON_LOGGER_RUNNING:
         return FS_CUSTOM_REASON_TOKEN_LOGGER_RUNNING;
+    case FS_CUSTOM_REASON_VERIFY_RUNNING:
+        return FS_CUSTOM_REASON_TOKEN_VERIFY_RUNNING;
+    case FS_CUSTOM_REASON_UPLOAD_RUNNING:
+        return FS_CUSTOM_REASON_TOKEN_UPLOAD_RUNNING;
     default:
         return NULL;
     }
