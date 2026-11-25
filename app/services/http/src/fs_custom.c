@@ -16,7 +16,8 @@
     "\r\n"
 
 /* The tokens the client sees for the FS_CUSTOM_REASON_* codes. */
-#define FS_CUSTOM_REASON_TOKEN_BUSY "busy"
+#define FS_CUSTOM_REASON_TOKEN_BUSY           "busy"
+#define FS_CUSTOM_REASON_TOKEN_LOGGER_RUNNING "logger_running"
 
 /* One constant response per reason: httpd sends file data without copying
  * it, so a response rendered into a shared buffer could change while an
@@ -104,6 +105,19 @@ int FsCustom_OpenRedirect(struct fs_file *file, FsCustomReasonType reason)
     file->is_custom_file = 1;
 #endif
     return 1;
+}
+
+const char *FsCustom_ReasonToken(FsCustomReasonType reason)
+{
+    switch (reason)
+    {
+    case FS_CUSTOM_REASON_BUSY:
+        return FS_CUSTOM_REASON_TOKEN_BUSY;
+    case FS_CUSTOM_REASON_LOGGER_RUNNING:
+        return FS_CUSTOM_REASON_TOKEN_LOGGER_RUNNING;
+    default:
+        return NULL;
+    }
 }
 
 static int FsCustom_OpenPostRedirect(struct fs_file *file, const char *name)

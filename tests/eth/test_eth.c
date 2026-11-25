@@ -159,6 +159,7 @@ void test_iap_prepare_is_refused_while_the_logger_runs(void);
 void test_iap_prepare_erases_the_slot_when_the_logger_is_stopped(void);
 void test_iap_apply_is_refused_for_an_unverified_image(void);
 void test_iap_apply_requests_a_reboot_for_a_verified_image(void);
+void test_iap_apply_is_refused_while_the_logger_runs(void);
 
 /* 14: asynchronous completion */
 void test_iap_prepare_waits_for_a_late_reply_and_others_are_served(void);
@@ -267,6 +268,7 @@ int main(void)
     RUN_ISOLATED(test_iap_prepare_erases_the_slot_when_the_logger_is_stopped);
     RUN_ISOLATED(test_iap_apply_is_refused_for_an_unverified_image);
     RUN_ISOLATED(test_iap_apply_requests_a_reboot_for_a_verified_image);
+    RUN_ISOLATED(test_iap_apply_is_refused_while_the_logger_runs);
     RUN_ISOLATED(test_iap_prepare_waits_for_a_late_reply_and_others_are_served);
     RUN_ISOLATED(test_log_download_closed_by_the_client_cancels_the_pending_read
     );
@@ -1627,6 +1629,37 @@ void test_iap_apply_requests_a_reboot_for_a_verified_image(void)
         http_body(&conn, &body_len)
     );
     TEST_ASSERT_EQUAL_UINT32(1U, test_app_hooks.request_fw_apply_calls);
+}
+
+/* Blocking table, prepare and apply rows: the web side refuses from the
+ * snapshot before the application is asked. */
+
+/* The answer of a prepare or apply that must be refused without work. */
+static void
+assert_iap_refused(uint16_t port, const char *path, const char *expected_body)
+{
+    static TcpPeerType conn;
+    size_t body_len;
+
+    bring_up_for_tcp();
+    http_get(&conn, port, path);
+
+    TEST_ASSERT_EQUAL_UINT(200U, http_status(&conn));
+    TEST_ASSERT_EQUAL_STRING(expected_body, http_body(&conn, &body_len));
+    TEST_ASSERT_EQUAL_UINT32(0U, test_app_hooks.prepare_fw_upload_calls);
+    TEST_ASSERT_EQUAL_UINT32(0U, test_app_hooks.request_fw_apply_calls);
+}
+
+void test_iap_apply_is_refused_while_the_logger_runs(void)
+{
+    test_app_hooks.tracer_running = 1U;
+    test_app_hooks.fw_verified    = 1U;
+
+    assert_iap_refused(
+        50317U,
+        "/iap/apply",
+        "{\"ok\":false,\"reason\":\"logger_running\"}"
+    );
 }
 
 /* ===== 14: asynchronous completion ===== */
