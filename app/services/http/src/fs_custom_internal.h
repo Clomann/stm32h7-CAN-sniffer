@@ -7,6 +7,8 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "fs_custom.h"
+
 #define JSON_RESPONSE_HEADER                                                   \
     "HTTP/1.1 200 OK\r\n"                                                      \
     "Content-Type: application/json\r\n"                                       \
@@ -29,17 +31,6 @@ bool FsCustom_AppendJson(
 ) __attribute__((format(printf, 4, 5)));
 
 struct fs_file;
-
-/* Why the web side refused a request. A code inside the firmware; the client
- * sees a token for it (the JSON "reason" of the IAP routes, the ?msg= of a
- * form redirect). */
-typedef uint8_t FsCustomReasonType;
-
-#define FS_CUSTOM_REASON_NONE           ((FsCustomReasonType)0U) /* not refused */
-#define FS_CUSTOM_REASON_BUSY           ((FsCustomReasonType)1U)
-#define FS_CUSTOM_REASON_LOGGER_RUNNING ((FsCustomReasonType)2U)
-#define FS_CUSTOM_REASON_VERIFY_RUNNING ((FsCustomReasonType)3U)
-#define FS_CUSTOM_REASON_UPLOAD_RUNNING ((FsCustomReasonType)4U)
 
 /* The token the client sees for a reason; NULL for one without a token
  * (FS_CUSTOM_REASON_NONE, an unknown code). */

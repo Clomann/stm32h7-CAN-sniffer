@@ -58,10 +58,13 @@ bool FsCustomIap_RenderStatus(
     const char *upload_state_name      = "idle";
     const char *verify_state_name      = "idle";
     const char *error_reason_name      = "none";
+    const char *refusal_token          = NULL;
+    FsCustomReasonType refusal         = FS_CUSTOM_REASON_NONE;
     int n                              = 0;
 
     HttpdPost_GetIapUploadState(&upload_state, &upload_received, &upload_total);
     HttpdPost_GetIapUploadError(&upload_error, &ingest_status);
+    refusal      = HttpdPost_GetIapUploadRefusal();
     upload_ready = HttpdPost_IsIapUploadReady();
     apply_ready  = (is_logger_active == 0u && is_verified != 0u) ? 1u : 0u;
 
@@ -120,6 +123,13 @@ bool FsCustomIap_RenderStatus(
     default:
         error_reason_name = "none";
         break;
+    }
+
+    /* A refused begin: why, instead of where. */
+    refusal_token = FsCustom_ReasonToken(refusal);
+    if (NULL != refusal_token)
+    {
+        error_reason_name = refusal_token;
     }
 
     n = snprintf(
