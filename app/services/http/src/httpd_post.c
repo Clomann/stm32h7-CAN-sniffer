@@ -49,7 +49,7 @@ typedef struct
     uint32_t total;
     uint8_t error_reason;
     uint8_t ingest_status;
-    FsCustomReasonType refusal; /* why begin was refused */
+    FsCustomReasonType refusal; /* why begin or verify was refused */
 } HttpdIapUploadStatusType;
 
 static HttpdIapUploadStatusType HttpdIapUploadStatus = {
@@ -92,9 +92,9 @@ static void HttpdPost_SetIapUploadRefusal(FsCustomReasonType refusal)
     HttpdIapUploadStatus.refusal = refusal;
 }
 
-/* An upload is reset - write - verify. The verify reset is a request owned
- * by the upload state here, not by a connection: the POST is answered without
- * waiting for its reply. */
+/* An upload is reset - write - verify. The verify reset and the verify are
+ * requests owned by the upload state here, not by a connection: the POST is
+ * answered without waiting for their replies. */
 
 /* Set while HttpdPost_SendVerifyReset() sends: a refusal by the snapshot hint
  * comes back through HttpdPost_VerifyResetDone() inside the send and refuses
@@ -117,7 +117,8 @@ static HttpdPostStateType *HttpdPost_FindIapSession(void)
 }
 
 /* The application refused the reset after the upload had begun: nothing more
- * is written, and the upload ends in this error. */
+ * is written, and the upload ends in this error. An upload that has finished
+ * already ends in an error anyway: its verify is blocked by the same job. */
 static void HttpdPost_FailIapUpload(FsCustomReasonType refusal)
 {
     HttpdPostStateType *ps = HttpdPost_FindIapSession();
@@ -200,6 +201,71 @@ static FsCustomReasonType HttpdPost_SendVerifyReset(void)
         return FS_CUSTOM_REASON_BUSY;
     default:
         return FS_CUSTOM_REASON_BUSY;
+    }
+}
+
+static void HttpdPost_RefuseVerify(FsCustomReasonType refusal)
+{
+    HttpdPost_SetIapUploadStatus(
+        HTTPD_IAP_UPLOAD_STATE_ERROR,
+        HttpdIapUploadStatus.received,
+        HttpdIapUploadStatus.total
+    );
+    HttpdPost_SetIapUploadError(
+        HTTPD_IAP_UPLOAD_ERROR_VERIFY,
+        UPDATE_INGEST_PIPELINE_E_OK
+    );
+    HttpdPost_SetIapUploadRefusal(refusal);
+}
+
+/* OK: the verify runs, its progress is in the snapshot. A refusal ends the
+ * upload in error, unless a newer upload has begun since. */
+static void HttpdPost_VerifyDone(NetRequestType *req)
+{
+    FsCustomReasonType refusal = FS_CUSTOM_REASON_NONE;
+
+    if ((NET_MSG_REPLY_OK == req->reply.status)
+        || (HTTPD_IAP_UPLOAD_STATE_READY != HttpdIapUploadStatus.state))
+    {
+        return;
+    }
+
+    if (NET_MSG_REPLY_BLOCKED == req->reply.status)
+    {
+        refusal = NetRequest_BlockedReason(req->reply.blocked_by);
+    }
+    HttpdPost_RefuseVerify(refusal);
+}
+
+/* After a finished upload. It may wait for room: the reset went out before
+ * the upload began, so nothing can overtake it. A job that blocks it is
+ * answered through HttpdPost_VerifyDone(), also at once. */
+static void HttpdPost_SendVerify(void)
+{
+    NetRequestType *req    = NetRequest_Get(NET_REQ_FW_VERIFY);
+    NetMsgFwVerifyType msg = {.req_id = 0U}; /* set by NetRequest */
+    NetRequestStatusType status;
+
+    if (NULL == req)
+    {
+        HttpdPost_RefuseVerify(FS_CUSTOM_REASON_NONE);
+        return;
+    }
+
+    status = NetRequest_Send(
+        req,
+        NULL,
+        HttpdPost_VerifyDone,
+        &msg,
+        (uint16_t)sizeof(msg)
+    );
+    if (NET_REQUEST_E_BUSY == status)
+    {
+        HttpdPost_RefuseVerify(FS_CUSTOM_REASON_BUSY);
+    }
+    else if (NET_REQUEST_E_PARAM == status)
+    {
+        HttpdPost_RefuseVerify(FS_CUSTOM_REASON_NONE);
     }
 }
 
@@ -611,7 +677,6 @@ void httpd_post_finished(
                 }
                 else
                 {
-                    EthAppPort_RequestFirmwareVerify();
                     HttpdPost_SetIapUploadStatus(
                         HTTPD_IAP_UPLOAD_STATE_READY,
                         ps->content_len,
@@ -621,6 +686,8 @@ void httpd_post_finished(
                         HTTPD_IAP_UPLOAD_ERROR_NONE,
                         UPDATE_INGEST_PIPELINE_E_OK
                     );
+                    /* After READY: a refusal replaces it. */
+                    HttpdPost_SendVerify();
                 }
             }
 
