@@ -88,7 +88,6 @@ static char StatusData[CANLOG_MAX_STATUS_SIZE];
 static char DebugData[JSON_RESPONSE_HEADER_SIZE + CANLOG_MAX_DEBUG_SIZE];
 static char ConfigData[CANLOG_MAX_CONFIG_SIZE];
 static char IapStatusData[IAP_STATUS_MAX_SIZE];
-static char IapApplyResultData[96U];
 
 int FsCustom_OpenRedirect(struct fs_file *file, FsCustomReasonType reason)
 {
@@ -239,12 +238,7 @@ static const FsCustomRouteType FsCustomRoutes[] = {
         0U
     ),
     FS_CUSTOM_ROUTE(IAP_PREPARE_PATH, FsCustomIap_OpenPrepare),
-    FS_CUSTOM_RENDER_ROUTE(
-        IAP_APPLY_PATH,
-        FsCustomIap_RenderApply,
-        IapApplyResultData,
-        0U
-    ),
+    FS_CUSTOM_ROUTE(IAP_APPLY_PATH, FsCustomIap_OpenApply),
     /* The longer path first: the other one is its prefix. */
     FS_CUSTOM_ROUTE(FS_CUSTOM_REDIRECT_BUSY_PATH, FsCustom_OpenBusyRedirect),
     FS_CUSTOM_ROUTE(FS_CUSTOM_REDIRECT_PATH, FsCustom_OpenPostRedirect),

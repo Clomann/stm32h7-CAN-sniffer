@@ -178,6 +178,11 @@ void test_iap_prepare_is_refused_by_the_app_when_logging_starts_after_the_check(
     void
 );
 void test_iap_prepare_right_after_an_accepted_start_is_refused(void);
+void test_iap_apply_is_refused_by_the_app_when_logging_starts_after_the_check(
+    void
+);
+void test_iap_apply_response_is_out_before_the_reboot_is_requested(void);
+void test_iap_apply_clears_the_upload_only_when_accepted(void);
 
 /* 15: debug and error pages */
 void test_logger_debug_and_errors_render_the_app_values(void);
@@ -302,6 +307,11 @@ int main(void)
         test_iap_prepare_is_refused_by_the_app_when_logging_starts_after_the_check
     );
     RUN_ISOLATED(test_iap_prepare_right_after_an_accepted_start_is_refused);
+    RUN_ISOLATED(
+        test_iap_apply_is_refused_by_the_app_when_logging_starts_after_the_check
+    );
+    RUN_ISOLATED(test_iap_apply_response_is_out_before_the_reboot_is_requested);
+    RUN_ISOLATED(test_iap_apply_clears_the_upload_only_when_accepted);
     RUN_ISOLATED(test_logger_debug_and_errors_render_the_app_values);
     RUN_ISOLATED(
         test_snapshot_publishes_state_at_once_and_counters_after_the_period
@@ -2061,6 +2071,124 @@ void test_iap_prepare_right_after_an_accepted_start_is_refused(void)
     body = http_body(&prepare, &body_len);
     TEST_ASSERT_EQUAL_STRING(PREPARE_LOGGER_RUNNING, body);
     TEST_ASSERT_EQUAL_UINT32(0U, test_app_hooks.prepare_fw_upload_calls);
+}
+
+/* /iap/apply is a request too: the application checks the jobs and the
+ * image, and reboots only after the response has gone out. */
+
+#define UPLOAD_LEN        (4U * 1024U)
+#define UPLOAD_FIRST_PART 1024U
+
+static uint8_t UploadImage[UPLOAD_LEN];
+
+#define APPLY_REBOOT_REQUESTED "{\"ok\":true,\"reason\":\"reboot_requested\"}"
+#define APPLY_LOGGER_RUNNING   "{\"ok\":false,\"reason\":\"logger_running\"}"
+
+/* Opens a deferred IAP route and sends the request; the answer is left to the
+ * test. */
+static void
+iap_request_start(TcpPeerType *conn, uint16_t port, const char *path)
+{
+    char req[96];
+    int len;
+    bool connected;
+    bool sent;
+
+    len = snprintf(
+        req,
+        sizeof(req),
+        "GET %s HTTP/1.1\r\nHost: can-sniffer.local\r\n\r\n",
+        path
+    );
+    TEST_ASSERT_TRUE((len > 0) && ((size_t)len < sizeof(req)));
+    connected = tcp_peer_connect(conn, port);
+    TEST_ASSERT_TRUE(connected);
+    sent = tcp_peer_send(conn, req, (size_t)len);
+    TEST_ASSERT_TRUE(sent);
+    tcp_peer_run(100U);
+}
+
+void test_iap_apply_is_refused_by_the_app_when_logging_starts_after_the_check(
+    void
+)
+{
+    static TcpPeerType apply;
+
+    test_app_hooks.tracer_running = 0U;
+    test_app_hooks.fw_verified    = 1U;
+
+    bring_up_for_tcp();
+    tcp_peer_pause_app(true);
+    iap_request_start(&apply, 50600U, "/iap/apply");
+    test_app_hooks.tracer_running = 1U;
+
+    tcp_peer_pause_app(false);
+    prepare_finish(&apply, APPLY_LOGGER_RUNNING);
+    TEST_ASSERT_EQUAL_UINT32(0U, test_app_hooks.request_fw_apply_calls);
+}
+
+/* One loop pass at a time, in Core0Task0's order: when the reboot is
+ * requested, the whole response is already on the wire. */
+void test_iap_apply_response_is_out_before_the_reboot_is_requested(void)
+{
+    static const char req[] =
+        "GET /iap/apply HTTP/1.1\r\nHost: can-sniffer.local\r\n\r\n";
+    static TcpPeerType apply;
+    bool connected;
+    bool sent;
+    bool fin;
+    const char *text;
+    const char *body;
+
+    test_app_hooks.tracer_running = 0U;
+    test_app_hooks.fw_verified    = 1U;
+
+    bring_up_for_tcp();
+    connected = tcp_peer_connect(&apply, 50601U);
+    TEST_ASSERT_TRUE(connected);
+    sent = tcp_peer_send(&apply, req, sizeof(req) - 1U);
+    TEST_ASSERT_TRUE(sent);
+
+    for (uint32_t i = 0U;
+         (i < 100U) && (0U == test_app_hooks.request_fw_apply_calls);
+         i++)
+    {
+        tcp_peer_run(TCP_PEER_STEP_MS);
+    }
+    TEST_ASSERT_EQUAL_UINT32(1U, test_app_hooks.request_fw_apply_calls);
+    text = response_text(&apply);
+    body = strstr(text, APPLY_REBOOT_REQUESTED);
+    TEST_ASSERT_NOT_NULL(body);
+
+    fin = tcp_peer_wait_fin(&apply);
+    TEST_ASSERT_TRUE(fin);
+}
+
+/* The uploaded image stays ready until an apply is accepted. */
+void test_iap_apply_clears_the_upload_only_when_accepted(void)
+{
+    static TcpPeerType upload;
+    static TcpPeerType apply;
+    uint8_t ready;
+
+    test_app_hooks.tracer_running = 0U;
+    test_app_hooks.fw_verified    = 0U;
+
+    bring_up_for_tcp();
+    http_post(&upload, 50602U, "/iap/upload", UploadImage, UPLOAD_LEN);
+    ready = HttpdPost_IsIapUploadReady();
+    TEST_ASSERT_EQUAL_UINT8(1U, ready);
+
+    iap_request_start(&apply, 50603U, "/iap/apply");
+    prepare_finish(&apply, "{\"ok\":false,\"reason\":\"image_not_verified\"}");
+    ready = HttpdPost_IsIapUploadReady();
+    TEST_ASSERT_EQUAL_UINT8(1U, ready);
+
+    test_app_hooks.fw_verified = 1U;
+    iap_request_start(&apply, 50604U, "/iap/apply");
+    prepare_finish(&apply, APPLY_REBOOT_REQUESTED);
+    ready = HttpdPost_IsIapUploadReady();
+    TEST_ASSERT_EQUAL_UINT8(0U, ready);
 }
 
 /* ===== 15: debug and error pages ===== */

@@ -73,14 +73,10 @@ bool FsCustomIap_RenderStatus(
     size_t buffer_size,
     size_t *payload_size
 );
-/* Deferred route: the request goes to the app at open, the page renders
+/* Deferred routes: the request goes to the app at open, the page renders
  * when its reply arrives (NetRequest.c). */
 int FsCustomIap_OpenPrepare(struct fs_file *file, const char *name);
-bool FsCustomIap_RenderApply(
-    char *buffer,
-    size_t buffer_size,
-    size_t *payload_size
-);
+int FsCustomIap_OpenApply(struct fs_file *file, const char *name);
 
 /* fs_custom_logger.c: /logger/... */
 bool FsCustomLogger_RenderStatus(

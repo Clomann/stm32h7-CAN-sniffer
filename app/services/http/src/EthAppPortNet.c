@@ -99,11 +99,6 @@ void EthAppPort_RequestFirmwareVerify(void)
     EthAppPortNet_SendEvent(NET_EVT_CMD_FW_VERIFY, NULL, 0U);
 }
 
-void EthAppPort_RequestFirmwareApply(void)
-{
-    EthAppPortNet_SendEvent(NET_EVT_CMD_FW_APPLY, NULL, 0U);
-}
-
 /* --- Requests ----------------------------------------------------------- */
 
 EthAppPortStatusType

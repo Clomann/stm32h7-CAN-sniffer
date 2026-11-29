@@ -55,7 +55,6 @@ static const uint8_t NetMsgBlockedBy[] = {
     /* NET_EVT_CMD_FORMAT             */ 0U,
     /* NET_EVT_CMD_FW_VERIFY_RESET    */ 0U,
     /* NET_EVT_CMD_FW_VERIFY          */ 0U,
-    /* NET_EVT_CMD_FW_APPLY           */ 0U,
     /* NET_EVT_SETTINGS               */ 0U,
     /* NET_EVT_STATUS_WINDOW_REPORTED */ 0U,
     /* NET_REQ_FW_PREPARE             */ NET_MSG_BLOCKED_FW_PREPARE,
