@@ -87,13 +87,6 @@ EthAppPort_RequestSettings(const EthAppPortSettingsType *settings)
     return EthAppPortNet_Status(status);
 }
 
-/* --- Firmware update ---------------------------------------------------- */
-
-void EthAppPort_RequestFirmwareVerify(void)
-{
-    EthAppPortNet_SendEvent(NET_EVT_CMD_FW_VERIFY, NULL, 0U);
-}
-
 /* --- Requests ----------------------------------------------------------- */
 
 EthAppPortStatusType

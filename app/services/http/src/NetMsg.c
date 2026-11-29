@@ -47,12 +47,30 @@ _Static_assert(
     "undefined job"
 );
 
+/* Verify: none while logging, no second one while one runs (Iap would
+ * restart it). Not FW_WRITE: the verify follows the upload's own finish, and
+ * the snapshot shows that write until the next publish; Iap refuses an
+ * unfinished write itself. */
+#define NET_MSG_BLOCKED_FW_VERIFY                                              \
+    (NET_MSG_JOB_BIT(NET_MSG_JOB_LOGGING)                                      \
+     | NET_MSG_JOB_BIT(NET_MSG_JOB_FW_VERIFY))
+_Static_assert(
+    (NET_MSG_BLOCKED_FW_VERIFY & ~NET_MSG_JOBS_DEFINED) == 0U,
+    "undefined job"
+);
+
 /* Verify reset, the start of an upload: none while logging, so a refused
- * upload leaves a verified image verified. */
+ * upload leaves a verified image verified. Whatever blocks it also blocks
+ * the verify behind it, so an upload whose reset the application refuses
+ * after the upload has finished still ends in an error. */
 #define NET_MSG_BLOCKED_FW_VERIFY_RESET (NET_MSG_JOB_BIT(NET_MSG_JOB_LOGGING))
 _Static_assert(
     (NET_MSG_BLOCKED_FW_VERIFY_RESET & ~NET_MSG_JOBS_DEFINED) == 0U,
     "undefined job"
+);
+_Static_assert(
+    (NET_MSG_BLOCKED_FW_VERIFY_RESET & ~NET_MSG_BLOCKED_FW_VERIFY) == 0U,
+    "the verify must be blocked by whatever blocks the verify reset"
 );
 
 /* One row per net -> app type, positional, in NetMsgType order: a missing row
@@ -61,12 +79,12 @@ static const uint8_t NetMsgBlockedBy[] = {
     /* 0, unused                      */ 0U,
     /* NET_EVT_CMD_ACTION             */ 0U,
     /* NET_EVT_CMD_FORMAT             */ 0U,
-    /* NET_EVT_CMD_FW_VERIFY          */ 0U,
     /* NET_EVT_SETTINGS               */ 0U,
     /* NET_EVT_STATUS_WINDOW_REPORTED */ 0U,
     /* NET_REQ_FW_PREPARE             */ NET_MSG_BLOCKED_FW_PREPARE,
     /* NET_REQ_FW_APPLY               */ NET_MSG_BLOCKED_FW_APPLY,
     /* NET_REQ_FW_VERIFY_RESET        */ NET_MSG_BLOCKED_FW_VERIFY_RESET,
+    /* NET_REQ_FW_VERIFY              */ NET_MSG_BLOCKED_FW_VERIFY,
 };
 
 _Static_assert(

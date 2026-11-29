@@ -183,10 +183,16 @@ void test_iap_apply_is_refused_by_the_app_when_logging_starts_after_the_check(
 );
 void test_iap_apply_response_is_out_before_the_reboot_is_requested(void);
 void test_iap_apply_clears_the_upload_only_when_accepted(void);
+void test_firmware_upload_verify_is_refused_while_the_logger_runs(void);
+void test_firmware_upload_verify_is_refused_while_an_image_is_verified(void);
+void test_firmware_upload_verify_on_a_full_channel_is_sent_once_there_is_room(
+    void
+);
 void test_firmware_upload_on_a_full_channel_is_refused_before_it_begins(void);
 void test_firmware_upload_is_refused_while_the_logger_runs(void);
 void test_firmware_upload_is_stopped_when_the_app_refuses_its_verify_reset(void
 );
+void test_firmware_upload_twice_verifies_both_images(void);
 
 /* 15: debug and error pages */
 void test_logger_debug_and_errors_render_the_app_values(void);
@@ -316,6 +322,13 @@ int main(void)
     );
     RUN_ISOLATED(test_iap_apply_response_is_out_before_the_reboot_is_requested);
     RUN_ISOLATED(test_iap_apply_clears_the_upload_only_when_accepted);
+    RUN_ISOLATED(test_firmware_upload_verify_is_refused_while_the_logger_runs);
+    RUN_ISOLATED(
+        test_firmware_upload_verify_is_refused_while_an_image_is_verified
+    );
+    RUN_ISOLATED(
+        test_firmware_upload_verify_on_a_full_channel_is_sent_once_there_is_room
+    );
     RUN_ISOLATED(
         test_firmware_upload_on_a_full_channel_is_refused_before_it_begins
     );
@@ -323,6 +336,7 @@ int main(void)
     RUN_ISOLATED(
         test_firmware_upload_is_stopped_when_the_app_refuses_its_verify_reset
     );
+    RUN_ISOLATED(test_firmware_upload_twice_verifies_both_images);
     RUN_ISOLATED(test_logger_debug_and_errors_render_the_app_values);
     RUN_ISOLATED(
         test_snapshot_publishes_state_at_once_and_counters_after_the_period
@@ -2292,6 +2306,64 @@ static void assert_upload_status(
     TEST_ASSERT_NOT_NULL_MESSAGE(found, body);
 }
 
+/* A start is always taken while an upload runs (until it is a request), so
+ * the verify is the one refused. */
+void test_firmware_upload_verify_is_refused_while_the_logger_runs(void)
+{
+    static TcpPeerType upload;
+
+    test_app_hooks.tracer_running = 0U;
+
+    bring_up_for_tcp();
+    upload_start(&upload, 50610U);
+    test_app_hooks.tracer_running = 1U;
+    tcp_peer_run(100U);
+    upload_finish(&upload);
+
+    assert_upload_status(50611U, "error", "logger_running");
+    TEST_ASSERT_EQUAL_UINT32(0U, test_app_hooks.request_fw_verify_calls);
+}
+
+/* No second verify while one runs: Iap would restart it. */
+void test_firmware_upload_verify_is_refused_while_an_image_is_verified(void)
+{
+    static TcpPeerType upload;
+
+    test_app_hooks.tracer_running = 0U;
+
+    bring_up_for_tcp();
+    upload_start(&upload, 50612U);
+    test_app_hooks.fw_verify_state = 2U; /* verifying */
+    tcp_peer_run(100U);
+    upload_finish(&upload);
+
+    assert_upload_status(50613U, "error", "verify_running");
+    TEST_ASSERT_EQUAL_UINT32(0U, test_app_hooks.request_fw_verify_calls);
+}
+
+/* After the upload nothing can overtake the verify any more, so it waits for
+ * room instead of failing an upload that is complete. */
+void test_firmware_upload_verify_on_a_full_channel_is_sent_once_there_is_room(
+    void
+)
+{
+    static TcpPeerType upload;
+
+    test_app_hooks.tracer_running = 0U;
+
+    bring_up_for_tcp();
+    upload_start(&upload, 50640U);
+    tcp_peer_pause_app(true);
+    fill_channel_with_stops(50641U);
+    upload_finish(&upload);
+    assert_upload_status(50649U, "ready", "none");
+
+    tcp_peer_pause_app(false);
+    tcp_peer_run(1000U);
+    TEST_ASSERT_EQUAL_UINT32(1U, test_app_hooks.request_fw_verify_calls);
+    assert_upload_status(50650U, "ready", "none");
+}
+
 /* The verify reset must be in the Channel before anything is written; one
  * that does not fit is taken back, never sent later. */
 void test_firmware_upload_on_a_full_channel_is_refused_before_it_begins(void)
@@ -2355,6 +2427,24 @@ void test_firmware_upload_is_stopped_when_the_app_refuses_its_verify_reset(void)
     TEST_ASSERT_EQUAL_UINT32(0U, test_app_hooks.ingest_finish_calls);
     TEST_ASSERT_EQUAL_UINT32(0U, test_app_hooks.request_fw_verify_calls);
     assert_upload_status(50633U, "error", "logger_running");
+}
+
+/* The upload's requests are free again after their reply: a second upload is
+ * reset and verified like the first. */
+void test_firmware_upload_twice_verifies_both_images(void)
+{
+    static TcpPeerType upload;
+
+    test_app_hooks.tracer_running = 0U;
+
+    bring_up_for_tcp();
+    http_post(&upload, 50651U, "/iap/upload", UploadImage, UPLOAD_LEN);
+    http_post(&upload, 50652U, "/iap/upload", UploadImage, UPLOAD_LEN);
+
+    TEST_ASSERT_EQUAL_UINT32(2U, test_app_hooks.ingest_begin_calls);
+    TEST_ASSERT_EQUAL_UINT32(2U, test_app_hooks.reset_fw_verify_calls);
+    TEST_ASSERT_EQUAL_UINT32(2U, test_app_hooks.request_fw_verify_calls);
+    assert_upload_status(50653U, "ready", "none");
 }
 
 /* ===== 15: debug and error pages ===== */

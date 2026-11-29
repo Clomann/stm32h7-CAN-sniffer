@@ -119,13 +119,16 @@ bool FsCustomIap_RenderStatus(
     case HTTPD_IAP_UPLOAD_ERROR_FINISH:
         error_reason_name = "finish";
         break;
+    case HTTPD_IAP_UPLOAD_ERROR_VERIFY:
+        error_reason_name = "verify";
+        break;
     case HTTPD_IAP_UPLOAD_ERROR_NONE:
     default:
         error_reason_name = "none";
         break;
     }
 
-    /* A refused begin: why, instead of where. */
+    /* A refused begin or verify: why, instead of where. */
     refusal_token = FsCustom_ReasonToken(refusal);
     if (NULL != refusal_token)
     {

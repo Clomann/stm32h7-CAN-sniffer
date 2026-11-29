@@ -14,6 +14,7 @@
 #define HTTPD_IAP_UPLOAD_ERROR_PUSH       ((uint8_t)2u)
 #define HTTPD_IAP_UPLOAD_ERROR_INCOMPLETE ((uint8_t)3u)
 #define HTTPD_IAP_UPLOAD_ERROR_FINISH     ((uint8_t)4u)
+#define HTTPD_IAP_UPLOAD_ERROR_VERIFY     ((uint8_t)5u)
 
 /**
  * @brief Get current IAP upload state and progress counters.
@@ -37,11 +38,11 @@ void HttpdPost_GetIapUploadState(
 void HttpdPost_GetIapUploadError(uint8_t *reason, uint8_t *ingest_status);
 
 /**
- * @brief Why the begin of the latest upload was refused.
+ * @brief Why the begin or the verify of the latest upload was refused.
  *
  * @return FS_CUSTOM_REASON_NONE unless the upload failed with
- *         HTTPD_IAP_UPLOAD_ERROR_BEGIN because it was refused (a running job,
- *         no room for the request).
+ *         HTTPD_IAP_UPLOAD_ERROR_BEGIN or HTTPD_IAP_UPLOAD_ERROR_VERIFY
+ *         because it was refused (a running job, no room for the request).
  */
 FsCustomReasonType HttpdPost_GetIapUploadRefusal(void);
 

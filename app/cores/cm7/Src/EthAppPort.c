@@ -713,6 +713,32 @@ static void EthAppPort_HandleVerifyReset(const ChannelFrameType *frame)
     );
 }
 
+/* Starts the verify unless a job blocks it; OK means accepted, the progress
+ * and the result are in the snapshot. */
+static void EthAppPort_HandleVerify(const ChannelFrameType *frame)
+{
+    NetMsgFwVerifyType msg;
+    uint8_t blocked;
+
+    memcpy(&msg, frame->payload, sizeof(msg));
+
+    blocked = EthAppPort_BlockingJobs(NET_REQ_FW_VERIFY);
+    if (0U != blocked)
+    {
+        EthAppPort_Reply(
+            NET_REQ_FW_VERIFY,
+            msg.req_id,
+            NET_MSG_REPLY_BLOCKED,
+            blocked,
+            0U
+        );
+        return;
+    }
+
+    WebInterface_RequestFirmwareVerifyHook();
+    EthAppPort_Reply(NET_REQ_FW_VERIFY, msg.req_id, NET_MSG_REPLY_OK, 0U, 0U);
+}
+
 static void EthAppPort_HandleFrame(const ChannelFrameType *frame)
 {
     switch (frame->type)
@@ -735,9 +761,6 @@ static void EthAppPort_HandleFrame(const ChannelFrameType *frame)
         );
         break;
     }
-    case NET_EVT_CMD_FW_VERIFY:
-        WebInterface_RequestFirmwareVerifyHook();
-        break;
     case NET_EVT_STATUS_WINDOW_REPORTED: {
         NetMsgStatusWindowReportedType msg;
 
@@ -771,6 +794,9 @@ static void EthAppPort_HandleFrame(const ChannelFrameType *frame)
         break;
     case NET_REQ_FW_VERIFY_RESET:
         EthAppPort_HandleVerifyReset(frame);
+        break;
+    case NET_REQ_FW_VERIFY:
+        EthAppPort_HandleVerify(frame);
         break;
     default:
         break;

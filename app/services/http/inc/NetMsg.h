@@ -15,18 +15,18 @@
 typedef uint16_t NetMsgType;
 
 /* Commands (fire and forget) */
-#define NET_EVT_CMD_ACTION    ((NetMsgType)1U)
-#define NET_EVT_CMD_FORMAT    ((NetMsgType)2U)
-#define NET_EVT_CMD_FW_VERIFY ((NetMsgType)3U)
+#define NET_EVT_CMD_ACTION ((NetMsgType)1U)
+#define NET_EVT_CMD_FORMAT ((NetMsgType)2U)
 /* Settings */
-#define NET_EVT_SETTINGS ((NetMsgType)4U)
+#define NET_EVT_SETTINGS ((NetMsgType)3U)
 /* Telemetry */
-#define NET_EVT_STATUS_WINDOW_REPORTED ((NetMsgType)5U)
+#define NET_EVT_STATUS_WINDOW_REPORTED ((NetMsgType)4U)
 /* Requests: each one gets exactly one reply (NetMsgReplyType), also when it
  * is refused. The payload starts with the uint32_t req_id. */
-#define NET_REQ_FW_PREPARE      ((NetMsgType)6U)
-#define NET_REQ_FW_APPLY        ((NetMsgType)7U)
-#define NET_REQ_FW_VERIFY_RESET ((NetMsgType)8U)
+#define NET_REQ_FW_PREPARE      ((NetMsgType)5U)
+#define NET_REQ_FW_APPLY        ((NetMsgType)6U)
+#define NET_REQ_FW_VERIFY_RESET ((NetMsgType)7U)
+#define NET_REQ_FW_VERIFY       ((NetMsgType)8U)
 /* One past the last net -> app type: the length of the blocking table. */
 #define NET_MSG_TYPE_COUNT ((NetMsgType)9U)
 
@@ -86,6 +86,13 @@ typedef struct
     uint32_t req_id;
 } NetMsgFwVerifyResetType;
 
+/* Sent once an upload has finished: starts the verify. Its progress and
+ * result are in the snapshot. */
+typedef struct
+{
+    uint32_t req_id;
+} NetMsgFwVerifyType;
+
 /* NetMsgReplyType.reason of a NET_REQ_FW_APPLY reply with
  * NET_MSG_REPLY_FAILED. */
 typedef uint8_t NetMsgFwApplyReasonType;
@@ -123,6 +130,7 @@ _Static_assert(
 _Static_assert(sizeof(NetMsgFwPrepareType) <= CHANNEL_PAYLOAD_MAX, "size");
 _Static_assert(sizeof(NetMsgFwApplyType) <= CHANNEL_PAYLOAD_MAX, "size");
 _Static_assert(sizeof(NetMsgFwVerifyResetType) <= CHANNEL_PAYLOAD_MAX, "size");
+_Static_assert(sizeof(NetMsgFwVerifyType) <= CHANNEL_PAYLOAD_MAX, "size");
 _Static_assert(sizeof(NetMsgReplyType) == CHANNEL_PAYLOAD_MAX, "size");
 
 /* Network side -> application side. Only the network side sends, only the
