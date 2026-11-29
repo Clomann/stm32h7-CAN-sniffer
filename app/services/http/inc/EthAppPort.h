@@ -70,9 +70,9 @@ EthAppPort_RequestSettings(const EthAppPortSettingsType *settings);
 
 void EthAppPort_ResetFirmwareVerify(void);
 void EthAppPort_RequestFirmwareVerify(void);
-void EthAppPort_RequestFirmwareApply(void);
 
-/* The context lives per POST connection in httpd_post.c. */
+/* Apply is a request (NET_REQ_FW_APPLY, see Requests).
+ * The context lives per POST connection in httpd_post.c. */
 UpdateIngestPipelineStatusType EthAppPort_FwIngestBegin(
     UpdateIngestPipelineContextType *context,
     uint32_t content_size

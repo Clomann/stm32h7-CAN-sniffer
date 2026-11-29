@@ -66,6 +66,10 @@ static struct
  * only sends a request with a free reply credit. Read with the debugger. */
 static uint32_t RepliesDropped;
 
+/* An accepted apply: the reboot is requested one EthAppPort_Process() after
+ * the reply, so the web side has sent the response by then. */
+static bool ApplyPending;
+
 /* --- Firmware update ---------------------------------------------------- */
 
 UpdateIngestPipelineStatusType EthAppPort_FwIngestBegin(
@@ -580,7 +584,8 @@ static void EthAppPort_Reply(
     uint16_t type,
     uint32_t req_id,
     NetMsgReplyStatusType status,
-    uint8_t blocked_by
+    uint8_t blocked_by,
+    uint8_t reason
 )
 {
     NetMsgReplyType reply;
@@ -590,6 +595,7 @@ static void EthAppPort_Reply(
     reply.req_id     = req_id;
     reply.status     = status;
     reply.blocked_by = blocked_by;
+    reply.reason     = reason;
 
     sent = Channel_Send(
         &NetMsg_AppToNet,
@@ -620,7 +626,8 @@ static void EthAppPort_HandlePrepare(const ChannelFrameType *frame)
             NET_REQ_FW_PREPARE,
             msg.req_id,
             NET_MSG_REPLY_BLOCKED,
-            blocked
+            blocked,
+            0U
         );
         return;
     }
@@ -630,8 +637,49 @@ static void EthAppPort_HandlePrepare(const ChannelFrameType *frame)
         NET_REQ_FW_PREPARE,
         msg.req_id,
         (0U != prepared) ? NET_MSG_REPLY_OK : NET_MSG_REPLY_FAILED,
+        0U,
         0U
     );
+}
+
+/* Accepts the reboot into a verified image unless a job blocks it. The reboot
+ * itself waits for the next EthAppPort_Process() (ApplyPending). */
+static void EthAppPort_HandleApply(const ChannelFrameType *frame)
+{
+    NetMsgFwApplyType msg;
+    uint8_t blocked;
+    uint8_t verified;
+
+    memcpy(&msg, frame->payload, sizeof(msg));
+
+    blocked = EthAppPort_BlockingJobs(NET_REQ_FW_APPLY);
+    if (0U != blocked)
+    {
+        EthAppPort_Reply(
+            NET_REQ_FW_APPLY,
+            msg.req_id,
+            NET_MSG_REPLY_BLOCKED,
+            blocked,
+            0U
+        );
+        return;
+    }
+
+    verified = WebInterface_IsFirmwareVerifiedHook();
+    if (0U == verified)
+    {
+        EthAppPort_Reply(
+            NET_REQ_FW_APPLY,
+            msg.req_id,
+            NET_MSG_REPLY_FAILED,
+            0U,
+            NET_MSG_FW_APPLY_REASON_NOT_VERIFIED
+        );
+        return;
+    }
+
+    EthAppPort_Reply(NET_REQ_FW_APPLY, msg.req_id, NET_MSG_REPLY_OK, 0U, 0U);
+    ApplyPending = true;
 }
 
 static void EthAppPort_HandleFrame(const ChannelFrameType *frame)
@@ -662,9 +710,6 @@ static void EthAppPort_HandleFrame(const ChannelFrameType *frame)
     case NET_EVT_CMD_FW_VERIFY:
         WebInterface_RequestFirmwareVerifyHook();
         break;
-    case NET_EVT_CMD_FW_APPLY:
-        WebInterface_RequestFirmwareApplyHook();
-        break;
     case NET_EVT_STATUS_WINDOW_REPORTED: {
         NetMsgStatusWindowReportedType msg;
 
@@ -693,6 +738,9 @@ static void EthAppPort_HandleFrame(const ChannelFrameType *frame)
     case NET_REQ_FW_PREPARE:
         EthAppPort_HandlePrepare(frame);
         break;
+    case NET_REQ_FW_APPLY:
+        EthAppPort_HandleApply(frame);
+        break;
     default:
         break;
     }
@@ -701,6 +749,14 @@ static void EthAppPort_HandleFrame(const ChannelFrameType *frame)
 void EthAppPort_Process(void)
 {
     ChannelFrameType frame;
+
+    /* Since the last call, the web side has drained the reply and sent the
+     * response (Core0Task0: EthAppPortNet_Process() runs in between). */
+    if (ApplyPending)
+    {
+        ApplyPending = false;
+        WebInterface_RequestFirmwareApplyHook();
+    }
 
     while (CHANNEL_E_OK == Channel_Receive(&NetMsg_NetToApp, &frame))
     {

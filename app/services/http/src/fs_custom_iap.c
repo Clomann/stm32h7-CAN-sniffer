@@ -278,51 +278,89 @@ int FsCustomIap_OpenPrepare(struct fs_file *file, const char *name)
     }
 }
 
-bool FsCustomIap_RenderApply(
-    char *buffer,
-    size_t buffer_size,
-    size_t *payload_size
-)
+/* /iap/apply is a deferred route like /iap/prepare: the application checks
+ * the jobs and the verified image and replies; after an OK reply it reboots
+ * once the response has gone out. */
+static char IapApplyResult[96U];
+
+static void FsCustomIap_ApplyDone(NetRequestType *req)
 {
-    const NetMsgSnapshotType *snapshot = EthAppPort_GetSnapshot();
-    const NetMsgStateType *state;
-    const char *reason  = "internal_error";
     const char *ok_text = "false";
-    uint8_t blocked;
-    int n = 0;
+    const char *reason  = "internal_error";
+    int n;
 
-    if (NULL == snapshot)
+    switch (req->reply.status)
     {
-        return false;
-    }
-
-    state   = &snapshot->state;
-    blocked = NetMsg_BlockingJobs(NET_REQ_FW_APPLY, state);
-
-    if (0u != blocked)
-    {
-        reason = FsCustomIap_BlockedToken(blocked);
-    }
-    else if (0u == state->fw_verified)
-    {
-        reason = "image_not_verified";
-    }
-    else
-    {
-        EthAppPort_RequestFirmwareApply();
+    case NET_MSG_REPLY_OK:
         HttpdPost_ClearIapUploadReady();
         ok_text = "true";
         reason  = "reboot_requested";
+        break;
+    case NET_MSG_REPLY_BLOCKED:
+        reason = FsCustomIap_BlockedToken(req->reply.blocked_by);
+        break;
+    case NET_MSG_REPLY_FAILED:
+        if (NET_MSG_FW_APPLY_REASON_NOT_VERIFIED == req->reply.reason)
+        {
+            reason = "image_not_verified";
+        }
+        break;
+    default:
+        break;
     }
 
-    n = snprintf(buffer, buffer_size, IAP_APPLY_RESULT_STRING, ok_text, reason);
-    if (n < 0 || (size_t)n >= buffer_size)
+    n = snprintf(
+        IapApplyResult,
+        sizeof(IapApplyResult),
+        IAP_APPLY_RESULT_STRING,
+        ok_text,
+        reason
+    );
+    if ((n < 0) || ((size_t)n >= sizeof(IapApplyResult)))
     {
-        return false;
+        n = 0;
     }
 
-    *payload_size = (size_t)n;
-    return true;
+    NetRequest_Respond(req, IapApplyResult, n);
+}
+
+int FsCustomIap_OpenApply(struct fs_file *file, const char *name)
+{
+    NetRequestType *req   = NetRequest_Get(NET_REQ_FW_APPLY);
+    NetMsgFwApplyType msg = {.req_id = 0U}; /* set by NetRequest */
+    NetRequestStatusType status;
+
+    (void)name;
+
+    if (NULL == req)
+    {
+        return 0;
+    }
+
+    /* As for /iap/prepare: a placeholder length until the reply. */
+    file->data  = NULL;
+    file->len   = (int)sizeof(IapApplyResult);
+    file->index = 0;
+
+    status = NetRequest_Send(
+        req,
+        file,
+        FsCustomIap_ApplyDone,
+        &msg,
+        (uint16_t)sizeof(msg)
+    );
+
+    switch (status)
+    {
+    case NET_REQUEST_E_SENT:
+    case NET_REQUEST_E_WAITING:
+    case NET_REQUEST_E_BLOCKED:
+        return 1;
+    case NET_REQUEST_E_BUSY:
+        return FsCustom_OpenBusy(file);
+    default:
+        return 0;
+    }
 }
 
 #endif

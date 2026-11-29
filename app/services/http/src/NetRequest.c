@@ -11,6 +11,7 @@
 /* The request kinds, one pool entry each, positional. */
 static const uint16_t NetRequestTypes[] = {
     NET_REQ_FW_PREPARE,
+    NET_REQ_FW_APPLY,
 };
 
 #define NET_REQUEST_KIND_COUNT                                                 \
