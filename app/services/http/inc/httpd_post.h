@@ -2,6 +2,8 @@
 
 #include <stdint.h>
 
+#include "fs_custom.h"
+
 #define HTTPD_IAP_UPLOAD_STATE_IDLE        ((uint8_t)0u)
 #define HTTPD_IAP_UPLOAD_STATE_IN_PROGRESS ((uint8_t)1u)
 #define HTTPD_IAP_UPLOAD_STATE_READY       ((uint8_t)2u)
@@ -33,6 +35,15 @@ void HttpdPost_GetIapUploadState(
  * @param[out] ingest_status Underlying ingest status code.
  */
 void HttpdPost_GetIapUploadError(uint8_t *reason, uint8_t *ingest_status);
+
+/**
+ * @brief Why the begin of the latest upload was refused.
+ *
+ * @return FS_CUSTOM_REASON_NONE unless the upload failed with
+ *         HTTPD_IAP_UPLOAD_ERROR_BEGIN because it was refused (a running job,
+ *         no room for the request).
+ */
+FsCustomReasonType HttpdPost_GetIapUploadRefusal(void);
 
 /**
  * @brief Check whether an uploaded image is ready for follow-up actions.

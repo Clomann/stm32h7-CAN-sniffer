@@ -1,12 +1,15 @@
 #pragma once
 
 /* Requests with replies, web side (D10, D11). A request lives exactly as long
- * as its owner, the connection that waits for the answer: NetRequest binds it
- * to the connection, sends it with an id, keeps it until there is room,
- * matches the reply and resumes httpd. The route only builds the payload and
- * renders the reply in its done(). No cancel and no own timeout: when the
+ * as its owner. Its owner is either the connection that waits for the answer
+ * (a deferred route) or a web-side state model without a connection (the
+ * upload in httpd_post.c, file NULL). NetRequest binds the request to its
+ * owner, sends it with an id, keeps it until there is room, matches the reply
+ * and, for a connection, resumes httpd. The owner only builds the payload and
+ * reacts to the reply in its done(). No cancel and no own timeout: when the
  * connection closes, the request is forgotten, and a reply that comes later
- * is dropped by its id.
+ * is dropped by its id. A request without a connection is free again right
+ * after its done(); its owner may forget a waiting one itself.
  *
  * One request per kind at a time; the requests live in a pool here, one per
  * kind. Replies cannot be lost: a request is only sent with a free reply
@@ -26,6 +29,7 @@ typedef uint8_t NetRequestStateType;
 #define NET_REQUEST_WAITING ((NetRequestStateType)1U) /* bound, to be sent */
 #define NET_REQUEST_SENT    ((NetRequestStateType)2U) /* waits for its reply */
 #define NET_REQUEST_DONE    ((NetRequestStateType)3U) /* answered, until close */
+/* A request without a connection skips DONE: back to IDLE after done(). */
 
 /* What NetRequest_Send() did. */
 typedef uint8_t NetRequestStatusType;
@@ -56,8 +60,8 @@ struct fs_file;
 
 typedef struct NetRequest NetRequestType;
 
-/* The owner's reaction to the reply (req->reply): renders the answer and
- * hands it over with NetRequest_Respond(). */
+/* The owner's reaction to the reply (req->reply). A route renders the answer
+ * and hands it over with NetRequest_Respond(); a state model updates itself. */
 typedef void (*NetRequestDoneFn)(NetRequestType *req);
 
 struct NetRequest
@@ -66,7 +70,7 @@ struct NetRequest
     NetRequestStateType state;
     uint32_t req_id; /* 0 = none */
     NetRequestDoneFn done;
-    struct fs_file *file; /* the connection that owns the request */
+    struct fs_file *file; /* the owning connection; NULL: a state model */
     void (*resume)(void *arg); /* httpd's wait callback, NULL if none */
     void *resume_arg;
     const char *response; /* the rendered answer, set by NetRequest_Respond */
@@ -81,11 +85,11 @@ void NetRequest_Init(void);
 /* The request of this kind (NET_REQ_*); NULL if it is not a request. */
 NetRequestType *NetRequest_Get(uint16_t req_type);
 
-/* Binds req to the connection that opened file and sends the payload (first
- * 4 bytes: room for the req_id, filled in here). The route sets up file
- * before (data NULL, a placeholder len), so httpd reads through
- * fs_read_async_custom() until done() has rendered the answer. done() may
- * run inside this call (NET_REQUEST_E_BLOCKED). */
+/* Binds req to the connection that opened file, or to a state model (file
+ * NULL), and sends the payload (first 4 bytes: room for the req_id, filled in
+ * here). A route sets up file before (data NULL, a placeholder len), so httpd
+ * reads through fs_read_async_custom() until done() has rendered the answer.
+ * done() may run inside this call (NET_REQUEST_E_BLOCKED). */
 NetRequestStatusType NetRequest_Send(
     NetRequestType *req,
     struct fs_file *file,
@@ -128,6 +132,6 @@ int NetRequest_Read(
     char *buffer,
     int count
 );
-/* The owner is gone (the connection closed): a waiting request is never sent,
- * the reply of a sent one is dropped. */
+/* The owner is gone (the connection closed) or takes a waiting request back:
+ * a waiting request is never sent, the reply of a sent one is dropped. */
 void NetRequest_Forget(NetRequestType *req);

@@ -183,6 +183,10 @@ void test_iap_apply_is_refused_by_the_app_when_logging_starts_after_the_check(
 );
 void test_iap_apply_response_is_out_before_the_reboot_is_requested(void);
 void test_iap_apply_clears_the_upload_only_when_accepted(void);
+void test_firmware_upload_on_a_full_channel_is_refused_before_it_begins(void);
+void test_firmware_upload_is_refused_while_the_logger_runs(void);
+void test_firmware_upload_is_stopped_when_the_app_refuses_its_verify_reset(void
+);
 
 /* 15: debug and error pages */
 void test_logger_debug_and_errors_render_the_app_values(void);
@@ -312,6 +316,13 @@ int main(void)
     );
     RUN_ISOLATED(test_iap_apply_response_is_out_before_the_reboot_is_requested);
     RUN_ISOLATED(test_iap_apply_clears_the_upload_only_when_accepted);
+    RUN_ISOLATED(
+        test_firmware_upload_on_a_full_channel_is_refused_before_it_begins
+    );
+    RUN_ISOLATED(test_firmware_upload_is_refused_while_the_logger_runs);
+    RUN_ISOLATED(
+        test_firmware_upload_is_stopped_when_the_app_refuses_its_verify_reset
+    );
     RUN_ISOLATED(test_logger_debug_and_errors_render_the_app_values);
     RUN_ISOLATED(
         test_snapshot_publishes_state_at_once_and_counters_after_the_period
@@ -2189,6 +2200,161 @@ void test_iap_apply_clears_the_upload_only_when_accepted(void)
     prepare_finish(&apply, APPLY_REBOOT_REQUESTED);
     ready = HttpdPost_IsIapUploadReady();
     TEST_ASSERT_EQUAL_UINT8(0U, ready);
+}
+
+/* The upload owns the verify reset and the verify; it is reset - write -
+ * verify, and a refusal shows in /iap/status. */
+
+/* Sends the header and the first part of the image: the upload has begun. */
+static void upload_start(TcpPeerType *conn, uint16_t port)
+{
+    char hdr[128];
+    int hdr_len;
+    bool connected;
+    bool sent;
+
+    hdr_len = snprintf(
+        hdr,
+        sizeof(hdr),
+        "POST /iap/upload HTTP/1.1\r\nHost: can-sniffer.local\r\n"
+        "Content-Length: %u\r\n\r\n",
+        (unsigned)UPLOAD_LEN
+    );
+    TEST_ASSERT_TRUE((hdr_len > 0) && ((size_t)hdr_len < sizeof(hdr)));
+    connected = tcp_peer_connect(conn, port);
+    TEST_ASSERT_TRUE(connected);
+    sent = tcp_peer_send(conn, hdr, (size_t)hdr_len);
+    TEST_ASSERT_TRUE(sent);
+    sent = tcp_peer_send(conn, UploadImage, UPLOAD_FIRST_PART);
+    TEST_ASSERT_TRUE(sent);
+    tcp_peer_run(100U);
+    TEST_ASSERT_EQUAL_UINT32(1U, test_app_hooks.ingest_begin_calls);
+}
+
+/* Sends the rest of the image; the POST is answered without waiting for the
+ * verify. */
+static void upload_finish(TcpPeerType *conn)
+{
+    bool sent;
+    bool fin;
+    bool closed;
+    unsigned status;
+
+    sent = tcp_peer_send(
+        conn,
+        &UploadImage[UPLOAD_FIRST_PART],
+        UPLOAD_LEN - UPLOAD_FIRST_PART
+    );
+    TEST_ASSERT_TRUE(sent);
+    fin = tcp_peer_wait_fin(conn);
+    TEST_ASSERT_TRUE(fin);
+    closed = tcp_peer_close(conn);
+    TEST_ASSERT_TRUE(closed);
+    status = http_status(conn);
+    TEST_ASSERT_EQUAL_UINT(303U, status);
+}
+
+/* The upload state and error reason in /iap/status. */
+static void assert_upload_status(
+    uint16_t port,
+    const char *upload_state,
+    const char *error_reason
+)
+{
+    static TcpPeerType conn;
+    char expected[64];
+    const char *body;
+    const char *found;
+    size_t body_len;
+    int len;
+
+    http_get(&conn, port, "/iap/status");
+    body = http_body(&conn, &body_len);
+
+    len = snprintf(
+        expected,
+        sizeof(expected),
+        "\"upload_state\":\"%s\",",
+        upload_state
+    );
+    TEST_ASSERT_TRUE((len > 0) && ((size_t)len < sizeof(expected)));
+    found = strstr(body, expected);
+    TEST_ASSERT_NOT_NULL_MESSAGE(found, body);
+
+    len = snprintf(
+        expected,
+        sizeof(expected),
+        "\"error_reason\":\"%s\",",
+        error_reason
+    );
+    TEST_ASSERT_TRUE((len > 0) && ((size_t)len < sizeof(expected)));
+    found = strstr(body, expected);
+    TEST_ASSERT_NOT_NULL_MESSAGE(found, body);
+}
+
+/* The verify reset must be in the Channel before anything is written; one
+ * that does not fit is taken back, never sent later. */
+void test_firmware_upload_on_a_full_channel_is_refused_before_it_begins(void)
+{
+    static TcpPeerType upload;
+
+    test_app_hooks.tracer_running = 0U;
+
+    bring_up_for_tcp();
+    tcp_peer_pause_app(true);
+    fill_channel_with_stops(50620U);
+    http_post(&upload, 50628U, "/iap/upload", UploadImage, UPLOAD_LEN);
+    TEST_ASSERT_EQUAL_UINT32(0U, test_app_hooks.ingest_begin_calls);
+    assert_upload_status(50629U, "error", "busy");
+
+    tcp_peer_pause_app(false);
+    tcp_peer_run(1000U);
+    TEST_ASSERT_EQUAL_UINT32(CHANNEL_SLOTS, test_app_hooks.get_action_calls);
+    TEST_ASSERT_EQUAL_UINT32(0U, test_app_hooks.reset_fw_verify_calls);
+}
+
+/* Without a prepare, the begin erases the slot: refused while logging,
+ * already by the verify reset, so a verified image stays verified. */
+void test_firmware_upload_is_refused_while_the_logger_runs(void)
+{
+    static TcpPeerType upload;
+
+    test_app_hooks.tracer_running = 1U;
+
+    bring_up_for_tcp();
+    http_post(&upload, 50630U, "/iap/upload", UploadImage, UPLOAD_LEN);
+    tcp_peer_run(100U);
+
+    TEST_ASSERT_EQUAL_UINT32(0U, test_app_hooks.ingest_begin_calls);
+    TEST_ASSERT_EQUAL_UINT32(0U, test_app_hooks.ingest_abort_calls);
+    TEST_ASSERT_EQUAL_UINT32(0U, test_app_hooks.reset_fw_verify_calls);
+    assert_upload_status(50631U, "error", "logger_running");
+}
+
+/* The logger starts after the web side checked: the application refuses the
+ * verify reset, and the upload that has begun meanwhile writes nothing more
+ * and is not verified. */
+void test_firmware_upload_is_stopped_when_the_app_refuses_its_verify_reset(void)
+{
+    static TcpPeerType upload;
+
+    test_app_hooks.tracer_running = 0U;
+
+    bring_up_for_tcp();
+    tcp_peer_pause_app(true);
+    upload_start(&upload, 50632U);
+    test_app_hooks.tracer_running = 1U;
+
+    tcp_peer_pause_app(false);
+    tcp_peer_run(100U);
+    upload_finish(&upload);
+
+    TEST_ASSERT_EQUAL_UINT32(0U, test_app_hooks.reset_fw_verify_calls);
+    TEST_ASSERT_EQUAL_size_t(UPLOAD_FIRST_PART, test_app_hooks.ingest_bytes);
+    TEST_ASSERT_EQUAL_UINT32(1U, test_app_hooks.ingest_abort_calls);
+    TEST_ASSERT_EQUAL_UINT32(0U, test_app_hooks.ingest_finish_calls);
+    TEST_ASSERT_EQUAL_UINT32(0U, test_app_hooks.request_fw_verify_calls);
+    assert_upload_status(50633U, "error", "logger_running");
 }
 
 /* ===== 15: debug and error pages ===== */

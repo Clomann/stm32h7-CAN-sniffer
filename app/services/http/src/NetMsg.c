@@ -47,18 +47,26 @@ _Static_assert(
     "undefined job"
 );
 
+/* Verify reset, the start of an upload: none while logging, so a refused
+ * upload leaves a verified image verified. */
+#define NET_MSG_BLOCKED_FW_VERIFY_RESET (NET_MSG_JOB_BIT(NET_MSG_JOB_LOGGING))
+_Static_assert(
+    (NET_MSG_BLOCKED_FW_VERIFY_RESET & ~NET_MSG_JOBS_DEFINED) == 0U,
+    "undefined job"
+);
+
 /* One row per net -> app type, positional, in NetMsgType order: a missing row
  * changes the length and fails the assert below. */
 static const uint8_t NetMsgBlockedBy[] = {
     /* 0, unused                      */ 0U,
     /* NET_EVT_CMD_ACTION             */ 0U,
     /* NET_EVT_CMD_FORMAT             */ 0U,
-    /* NET_EVT_CMD_FW_VERIFY_RESET    */ 0U,
     /* NET_EVT_CMD_FW_VERIFY          */ 0U,
     /* NET_EVT_SETTINGS               */ 0U,
     /* NET_EVT_STATUS_WINDOW_REPORTED */ 0U,
     /* NET_REQ_FW_PREPARE             */ NET_MSG_BLOCKED_FW_PREPARE,
     /* NET_REQ_FW_APPLY               */ NET_MSG_BLOCKED_FW_APPLY,
+    /* NET_REQ_FW_VERIFY_RESET        */ NET_MSG_BLOCKED_FW_VERIFY_RESET,
 };
 
 _Static_assert(

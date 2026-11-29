@@ -12,6 +12,7 @@
 static const uint16_t NetRequestTypes[] = {
     NET_REQ_FW_PREPARE,
     NET_REQ_FW_APPLY,
+    NET_REQ_FW_VERIFY_RESET,
 };
 
 #define NET_REQUEST_KIND_COUNT                                                 \
@@ -50,7 +51,8 @@ NetRequestType *NetRequest_Get(uint16_t req_type)
     return NULL;
 }
 
-/* The reply is in req->reply: render it, then let httpd continue. */
+/* The reply is in req->reply: render it, then let httpd continue. A request
+ * without a connection is free again once its owner has seen the reply. */
 static void NetRequest_Complete(NetRequestType *req)
 {
     NetRequestDoneFn done = req->done;
@@ -60,6 +62,12 @@ static void NetRequest_Complete(NetRequestType *req)
     if (NULL != done)
     {
         done(req);
+    }
+
+    if (NULL == req->file)
+    {
+        NetRequest_Forget(req);
+        return;
     }
 
     resume = req->resume;

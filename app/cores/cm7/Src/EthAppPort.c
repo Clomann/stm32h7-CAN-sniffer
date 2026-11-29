@@ -682,6 +682,37 @@ static void EthAppPort_HandleApply(const ChannelFrameType *frame)
     ApplyPending = true;
 }
 
+/* Ends a verify before an upload, unless a job blocks the upload. */
+static void EthAppPort_HandleVerifyReset(const ChannelFrameType *frame)
+{
+    NetMsgFwVerifyResetType msg;
+    uint8_t blocked;
+
+    memcpy(&msg, frame->payload, sizeof(msg));
+
+    blocked = EthAppPort_BlockingJobs(NET_REQ_FW_VERIFY_RESET);
+    if (0U != blocked)
+    {
+        EthAppPort_Reply(
+            NET_REQ_FW_VERIFY_RESET,
+            msg.req_id,
+            NET_MSG_REPLY_BLOCKED,
+            blocked,
+            0U
+        );
+        return;
+    }
+
+    WebInterface_ResetFirmwareVerifyHook();
+    EthAppPort_Reply(
+        NET_REQ_FW_VERIFY_RESET,
+        msg.req_id,
+        NET_MSG_REPLY_OK,
+        0U,
+        0U
+    );
+}
+
 static void EthAppPort_HandleFrame(const ChannelFrameType *frame)
 {
     switch (frame->type)
@@ -704,9 +735,6 @@ static void EthAppPort_HandleFrame(const ChannelFrameType *frame)
         );
         break;
     }
-    case NET_EVT_CMD_FW_VERIFY_RESET:
-        WebInterface_ResetFirmwareVerifyHook();
-        break;
     case NET_EVT_CMD_FW_VERIFY:
         WebInterface_RequestFirmwareVerifyHook();
         break;
@@ -740,6 +768,9 @@ static void EthAppPort_HandleFrame(const ChannelFrameType *frame)
         break;
     case NET_REQ_FW_APPLY:
         EthAppPort_HandleApply(frame);
+        break;
+    case NET_REQ_FW_VERIFY_RESET:
+        EthAppPort_HandleVerifyReset(frame);
         break;
     default:
         break;

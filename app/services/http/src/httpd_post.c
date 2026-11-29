@@ -1,9 +1,12 @@
 #include <string.h>
 #include <stdio.h>
 #include <stdint.h>
+#include <stdbool.h>
 
 #include "httpd_post.h"
 #include "EthAppPort.h"
+#include "NetMsg.h"
+#include "NetRequest.h"
 #include "fs_custom.h"
 #include "httpd_settings.h"
 
@@ -21,6 +24,8 @@ typedef struct
     u8_t mode;
     u8_t iap_failed;
     u8_t iap_fail_status;
+    u8_t iap_fail_error; /* HTTPD_IAP_UPLOAD_ERROR_* */
+    FsCustomReasonType iap_fail_refusal;
     UpdateIngestPipelineContextType iap_pipeline;
     EthAppPortSettingsType settings; /* HTTPD_POST_MODE_FORM_KV */
 } HttpdPostStateType;
@@ -44,6 +49,7 @@ typedef struct
     uint32_t total;
     uint8_t error_reason;
     uint8_t ingest_status;
+    FsCustomReasonType refusal; /* why begin was refused */
 } HttpdIapUploadStatusType;
 
 static HttpdIapUploadStatusType HttpdIapUploadStatus = {
@@ -52,6 +58,7 @@ static HttpdIapUploadStatusType HttpdIapUploadStatus = {
     .total         = 0u,
     .error_reason  = HTTPD_IAP_UPLOAD_ERROR_NONE,
     .ingest_status = UPDATE_INGEST_PIPELINE_E_OK,
+    .refusal       = FS_CUSTOM_REASON_NONE,
 };
 
 /**
@@ -76,6 +83,124 @@ static void HttpdPost_SetIapUploadError(uint8_t reason, uint8_t ingest_status)
 {
     HttpdIapUploadStatus.error_reason  = reason;
     HttpdIapUploadStatus.ingest_status = ingest_status;
+    HttpdIapUploadStatus.refusal       = FS_CUSTOM_REASON_NONE;
+}
+
+/* After HttpdPost_SetIapUploadError(): why the upload was refused. */
+static void HttpdPost_SetIapUploadRefusal(FsCustomReasonType refusal)
+{
+    HttpdIapUploadStatus.refusal = refusal;
+}
+
+/* An upload is reset - write - verify. The verify reset is a request owned
+ * by the upload state here, not by a connection: the POST is answered without
+ * waiting for its reply. */
+
+/* Set while HttpdPost_SendVerifyReset() sends: a refusal by the snapshot hint
+ * comes back through HttpdPost_VerifyResetDone() inside the send and refuses
+ * the begin; a refusal by the application comes later and fails the upload
+ * that has begun meanwhile. */
+static bool VerifyResetSending;
+static FsCustomReasonType VerifyResetRefusal;
+
+static HttpdPostStateType *HttpdPost_FindIapSession(void)
+{
+    for (uint32_t i = 0; i < LWIP_ARRAYSIZE(conn_map); i++)
+    {
+        if ((NULL != conn_map[i].conn)
+            && (HTTPD_POST_MODE_IAP_BIN == conn_map[i].ps.mode))
+        {
+            return &conn_map[i].ps;
+        }
+    }
+    return NULL;
+}
+
+/* The application refused the reset after the upload had begun: nothing more
+ * is written, and the upload ends in this error. */
+static void HttpdPost_FailIapUpload(FsCustomReasonType refusal)
+{
+    HttpdPostStateType *ps = HttpdPost_FindIapSession();
+
+    if ((NULL == ps) || (0u != ps->iap_failed))
+    {
+        return;
+    }
+
+    ps->iap_failed       = 1u;
+    ps->iap_fail_status  = (u8_t)UPDATE_INGEST_PIPELINE_E_STATE;
+    ps->iap_fail_error   = HTTPD_IAP_UPLOAD_ERROR_BEGIN;
+    ps->iap_fail_refusal = refusal;
+    (void)EthAppPort_FwIngestAbort(&ps->iap_pipeline);
+    HttpdPost_SetIapUploadStatus(
+        HTTPD_IAP_UPLOAD_STATE_ERROR,
+        ps->received,
+        ps->content_len
+    );
+    HttpdPost_SetIapUploadError(ps->iap_fail_error, ps->iap_fail_status);
+    HttpdPost_SetIapUploadRefusal(refusal);
+}
+
+static void HttpdPost_VerifyResetDone(NetRequestType *req)
+{
+    FsCustomReasonType refusal = FS_CUSTOM_REASON_BUSY;
+
+    if (NET_MSG_REPLY_OK == req->reply.status)
+    {
+        return;
+    }
+
+    if (NET_MSG_REPLY_BLOCKED == req->reply.status)
+    {
+        refusal = NetRequest_BlockedReason(req->reply.blocked_by);
+    }
+
+    if (VerifyResetSending)
+    {
+        VerifyResetRefusal = refusal;
+        return;
+    }
+    HttpdPost_FailIapUpload(refusal);
+}
+
+/* The verify reset must be in the Channel before the upload begins. Left
+ * waiting, it could be sent after the verify of this very upload (the finish
+ * runs inside EthAbs_Poll(), before NetRequest_Process()) and end it. So a
+ * reset that does not fit is taken back and the upload refused. */
+static FsCustomReasonType HttpdPost_SendVerifyReset(void)
+{
+    NetRequestType *req         = NetRequest_Get(NET_REQ_FW_VERIFY_RESET);
+    NetMsgFwVerifyResetType msg = {.req_id = 0U}; /* set by NetRequest */
+    NetRequestStatusType status;
+
+    if (NULL == req)
+    {
+        return FS_CUSTOM_REASON_BUSY;
+    }
+
+    VerifyResetSending = true;
+    VerifyResetRefusal = FS_CUSTOM_REASON_NONE;
+    status             = NetRequest_Send(
+        req,
+        NULL,
+        HttpdPost_VerifyResetDone,
+        &msg,
+        (uint16_t)sizeof(msg)
+    );
+    VerifyResetSending = false;
+
+    switch (status)
+    {
+    case NET_REQUEST_E_SENT:
+        return FS_CUSTOM_REASON_NONE;
+    case NET_REQUEST_E_BLOCKED:
+        return VerifyResetRefusal;
+    case NET_REQUEST_E_WAITING:
+        NetRequest_Forget(req);
+        return FS_CUSTOM_REASON_BUSY;
+    default:
+        return FS_CUSTOM_REASON_BUSY;
+    }
 }
 
 static void HttpdPost_ClearSingleIapSession(HttpdPostStateMapType *entry)
@@ -228,9 +353,11 @@ err_t httpd_post_begin(
         {
             UpdateIngestPipelineStatusType ingest_begin_status =
                 UPDATE_INGEST_PIPELINE_E_OK;
+            FsCustomReasonType refusal = FS_CUSTOM_REASON_NONE;
 
-            /* Binary mode requires a known positive content size and ingest begin. */
-            EthAppPort_ResetFirmwareVerify();
+            /* Binary mode requires a known positive content size and ingest
+             * begin, and the verify reset before anything is written. */
+            refusal = HttpdPost_SendVerifyReset();
             HttpdPost_SetIapUploadStatus(
                 HTTPD_IAP_UPLOAD_STATE_IN_PROGRESS,
                 0u,
@@ -241,7 +368,7 @@ err_t httpd_post_begin(
                 UPDATE_INGEST_PIPELINE_E_OK
             );
 
-            if (content_len > 0)
+            if ((FS_CUSTOM_REASON_NONE == refusal) && (content_len > 0))
             {
                 ingest_begin_status = EthAppPort_FwIngestBegin(
                     &ps->iap_pipeline,
@@ -249,7 +376,7 @@ err_t httpd_post_begin(
                 );
             }
 
-            if (content_len <= 0
+            if (content_len <= 0 || refusal != FS_CUSTOM_REASON_NONE
                 || ingest_begin_status != UPDATE_INGEST_PIPELINE_E_OK)
             {
                 HttpdPost_SetIapUploadStatus(
@@ -261,6 +388,7 @@ err_t httpd_post_begin(
                     HTTPD_IAP_UPLOAD_ERROR_BEGIN,
                     (uint8_t)ingest_begin_status
                 );
+                HttpdPost_SetIapUploadRefusal(refusal);
                 map_free(connection);
                 current_connection = NULL;
                 return ERR_VAL;
@@ -359,6 +487,7 @@ err_t httpd_post_receive_data(void *connection, struct pbuf *p)
                 {
                     ps->iap_failed      = 1u;
                     ps->iap_fail_status = (uint8_t)ingest_push_status;
+                    ps->iap_fail_error  = HTTPD_IAP_UPLOAD_ERROR_PUSH;
                     HttpdPost_SetIapUploadStatus(
                         HTTPD_IAP_UPLOAD_STATE_ERROR,
                         ps->received,
@@ -444,9 +573,10 @@ void httpd_post_finished(
                     ps->content_len
                 );
                 HttpdPost_SetIapUploadError(
-                    HTTPD_IAP_UPLOAD_ERROR_PUSH,
+                    ps->iap_fail_error,
                     ps->iap_fail_status
                 );
+                HttpdPost_SetIapUploadRefusal(ps->iap_fail_refusal);
             }
             /* IAP path: finalize only when full body was forwarded. */
             else if (ps->received != ps->content_len)
@@ -543,6 +673,11 @@ void HttpdPost_GetIapUploadError(uint8_t *reason, uint8_t *ingest_status)
     {
         *ingest_status = HttpdIapUploadStatus.ingest_status;
     }
+}
+
+FsCustomReasonType HttpdPost_GetIapUploadRefusal(void)
+{
+    return HttpdIapUploadStatus.refusal;
 }
 
 uint8_t HttpdPost_IsIapUploadReady(void)

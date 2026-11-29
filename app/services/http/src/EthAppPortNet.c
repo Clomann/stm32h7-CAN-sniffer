@@ -89,11 +89,6 @@ EthAppPort_RequestSettings(const EthAppPortSettingsType *settings)
 
 /* --- Firmware update ---------------------------------------------------- */
 
-void EthAppPort_ResetFirmwareVerify(void)
-{
-    EthAppPortNet_SendEvent(NET_EVT_CMD_FW_VERIFY_RESET, NULL, 0U);
-}
-
 void EthAppPort_RequestFirmwareVerify(void)
 {
     EthAppPortNet_SendEvent(NET_EVT_CMD_FW_VERIFY, NULL, 0U);
