@@ -69,10 +69,16 @@ EthAppPort_RequestSettings(const EthAppPortSettingsType *settings);
 /* --- Firmware update (Core0Task0, UpdateIngestPipeline) ----------------- */
 
 /* Verify reset, verify and apply are requests (NET_REQ_FW_*, see Requests).
- * The context lives per POST connection in httpd_post.c. */
+ * The context lives per POST connection in httpd_post.c.
+ *
+ * Begin is refused while logging (D13), before anything is written:
+ * *blocked_by is then the job mask (NET_MSG_JOB_BIT) and the result
+ * UPDATE_INGEST_PIPELINE_E_STATE; otherwise *blocked_by is 0. A direct call
+ * until it becomes a request. */
 UpdateIngestPipelineStatusType EthAppPort_FwIngestBegin(
     UpdateIngestPipelineContextType *context,
-    uint32_t content_size
+    uint32_t content_size,
+    uint8_t *blocked_by
 );
 UpdateIngestPipelineStatusType EthAppPort_FwIngestPush(
     UpdateIngestPipelineContextType *context,

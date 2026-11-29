@@ -420,6 +420,7 @@ err_t httpd_post_begin(
             UpdateIngestPipelineStatusType ingest_begin_status =
                 UPDATE_INGEST_PIPELINE_E_OK;
             FsCustomReasonType refusal = FS_CUSTOM_REASON_NONE;
+            uint8_t blocked            = 0u;
 
             /* Binary mode requires a known positive content size and ingest
              * begin, and the verify reset before anything is written. */
@@ -438,8 +439,13 @@ err_t httpd_post_begin(
             {
                 ingest_begin_status = EthAppPort_FwIngestBegin(
                     &ps->iap_pipeline,
-                    (u32_t)content_len
+                    (u32_t)content_len,
+                    &blocked
                 );
+                if (0u != blocked)
+                {
+                    refusal = NetRequest_BlockedReason(blocked);
+                }
             }
 
             if (content_len <= 0 || refusal != FS_CUSTOM_REASON_NONE

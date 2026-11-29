@@ -70,13 +70,33 @@ static uint32_t RepliesDropped;
  * the reply, so the web side has sent the response by then. */
 static bool ApplyPending;
 
+static void EthAppPort_ReadState(NetMsgStateType *state);
+
 /* --- Firmware update ---------------------------------------------------- */
 
 UpdateIngestPipelineStatusType EthAppPort_FwIngestBegin(
     UpdateIngestPipelineContextType *context,
-    uint32_t content_size
+    uint32_t content_size,
+    uint8_t *blocked_by
 )
 {
+    NetMsgStateType state;
+
+    if (NULL == blocked_by)
+    {
+        return UPDATE_INGEST_PIPELINE_E_PARAM;
+    }
+
+    /* Not a row of the blocking table: begin is no request yet. It may erase
+     * an unprepared slot, so it is checked here against the live state. */
+    EthAppPort_ReadState(&state);
+    if (NET_MSG_JOB_RUNNING == state.jobs[NET_MSG_JOB_LOGGING])
+    {
+        *blocked_by = NET_MSG_JOB_BIT(NET_MSG_JOB_LOGGING);
+        return UPDATE_INGEST_PIPELINE_E_STATE;
+    }
+
+    *blocked_by = 0U;
     return UpdateIngestPipeline_Begin(context, content_size);
 }
 
