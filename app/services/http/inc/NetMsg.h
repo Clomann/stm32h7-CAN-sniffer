@@ -15,20 +15,21 @@
 typedef uint16_t NetMsgType;
 
 /* Commands (fire and forget) */
-#define NET_EVT_CMD_ACTION ((NetMsgType)1U)
-#define NET_EVT_CMD_FORMAT ((NetMsgType)2U)
+#define NET_EVT_CMD_FORMAT ((NetMsgType)1U)
 /* Settings */
-#define NET_EVT_SETTINGS ((NetMsgType)3U)
+#define NET_EVT_SETTINGS ((NetMsgType)2U)
 /* Telemetry */
-#define NET_EVT_STATUS_WINDOW_REPORTED ((NetMsgType)4U)
+#define NET_EVT_STATUS_WINDOW_REPORTED ((NetMsgType)3U)
 /* Requests: each one gets exactly one reply (NetMsgReplyType), also when it
  * is refused. The payload starts with the uint32_t req_id. */
-#define NET_REQ_FW_PREPARE      ((NetMsgType)5U)
-#define NET_REQ_FW_APPLY        ((NetMsgType)6U)
-#define NET_REQ_FW_VERIFY_RESET ((NetMsgType)7U)
-#define NET_REQ_FW_VERIFY       ((NetMsgType)8U)
+#define NET_REQ_LOG_START       ((NetMsgType)4U)
+#define NET_REQ_LOG_STOP        ((NetMsgType)5U)
+#define NET_REQ_FW_PREPARE      ((NetMsgType)6U)
+#define NET_REQ_FW_APPLY        ((NetMsgType)7U)
+#define NET_REQ_FW_VERIFY_RESET ((NetMsgType)8U)
+#define NET_REQ_FW_VERIFY       ((NetMsgType)9U)
 /* One past the last net -> app type: the length of the blocking table. */
-#define NET_MSG_TYPE_COUNT ((NetMsgType)9U)
+#define NET_MSG_TYPE_COUNT ((NetMsgType)10U)
 
 /* Replies (app -> net) lie outside the net -> app range, so a frame on the
  * wrong Channel is obvious: reply type = NET_MSG_REPLY_BASE + request type. */
@@ -43,15 +44,23 @@ _Static_assert(
 
 typedef struct
 {
-    uint8_t action; /* 0 = stop logging, 1 = start logging */
-} NetMsgCmdActionType;
-
-typedef struct
-{
     uint32_t cluster_size;
     uint32_t log_file_size;
     uint32_t log_file_count;
 } NetMsgCmdFormatType;
+
+/* Starts the logger. Accepted means the start is pending: the logger runs a
+ * few polls later, tracer_running in the snapshot shows it. */
+typedef struct
+{
+    uint32_t req_id;
+} NetMsgLogStartType;
+
+/* Stops the logger (or a pending start). Never refused. */
+typedef struct
+{
+    uint32_t req_id;
+} NetMsgLogStopType;
 
 /* A baudrate or mode of 0 keeps the current value. */
 typedef struct
@@ -107,9 +116,9 @@ typedef uint8_t NetMsgReplyStatusType;
 #define NET_MSG_REPLY_BLOCKED ((NetMsgReplyStatusType)1U) /* see blocked_by */
 #define NET_MSG_REPLY_FAILED  ((NetMsgReplyStatusType)2U) /* see reason */
 
-/* One reply envelope for all requests. For a short request (prepare) it is
- * the result; for a long job only accepted or refused, its progress stays in
- * the snapshot. */
+/* One reply envelope for all requests. For a short request (prepare, stop) it
+ * is the result; for a long or delayed job (verify, start) only accepted or
+ * refused, its progress stays in the snapshot. */
 typedef struct
 {
     uint32_t req_id; /* of the request */
@@ -120,8 +129,9 @@ typedef struct
     uint8_t data[56]; /* request-specific */
 } NetMsgReplyType;
 
-_Static_assert(sizeof(NetMsgCmdActionType) <= CHANNEL_PAYLOAD_MAX, "size");
 _Static_assert(sizeof(NetMsgCmdFormatType) <= CHANNEL_PAYLOAD_MAX, "size");
+_Static_assert(sizeof(NetMsgLogStartType) <= CHANNEL_PAYLOAD_MAX, "size");
+_Static_assert(sizeof(NetMsgLogStopType) <= CHANNEL_PAYLOAD_MAX, "size");
 _Static_assert(sizeof(NetMsgSettingsType) <= CHANNEL_PAYLOAD_MAX, "size");
 _Static_assert(
     sizeof(NetMsgStatusWindowReportedType) <= CHANNEL_PAYLOAD_MAX,

@@ -32,6 +32,7 @@ list(APPEND sources_SRCS
     ${CMAKE_CURRENT_SOURCE_DIR}/services/http/src/ethernetif.c
     ${CMAKE_CURRENT_SOURCE_DIR}/services/http/src/fs_custom.c
     ${CMAKE_CURRENT_SOURCE_DIR}/services/http/src/fs_custom_api.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/services/http/src/fs_custom_form.c
     ${CMAKE_CURRENT_SOURCE_DIR}/services/http/src/fs_custom_iap.c
     ${CMAKE_CURRENT_SOURCE_DIR}/services/http/src/fs_custom_json.c
     ${CMAKE_CURRENT_SOURCE_DIR}/services/http/src/fs_custom_logger.c

@@ -4,9 +4,12 @@
 
 #include "EthAppPort.h"
 
-/* Handles /cancontrol.cgi (Start, Stop, Format). ETH_APP_PORT_NOT_OK: a
- * command was not sent (Channel full) and has no effect. */
-EthAppPortStatusType
+/* Handles /cancontrol.cgi (Start, Stop, Format) and returns the path httpd
+ * answers with. Start and Stop are requests: their result route sends them
+ * when httpd opens it (FS_CUSTOM_RESULT_*_PATH). Format is an event, sent
+ * here: a redirect to can.shtml, with ?msg=busy if it did not fit into the
+ * Channel. One action per request; the last one counts. */
+const char *
 appCtrlCgiHandler(int iIndex, int iNumParams, char *pcParam[], char *pcValue[]);
 
 void WebInterface_GetActionHook(uint8_t action);

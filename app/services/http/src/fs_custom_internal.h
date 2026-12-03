@@ -77,6 +77,9 @@ bool FsCustomIap_RenderStatus(
 int FsCustomIap_OpenPrepare(struct fs_file *file, const char *name);
 int FsCustomIap_OpenApply(struct fs_file *file, const char *name);
 
+/* fs_custom_form.c: /result/..., the deferred routes of the forms. */
+int FsCustomForm_OpenResult(struct fs_file *file, const char *name);
+
 /* fs_custom_logger.c: /logger/... */
 bool FsCustomLogger_RenderStatus(
     char *buffer,

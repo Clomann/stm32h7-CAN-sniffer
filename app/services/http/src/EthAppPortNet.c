@@ -43,15 +43,6 @@ static EthAppPortStatusType EthAppPortNet_Status(ChannelStatusType status)
 
 /* --- Commands ----------------------------------------------------------- */
 
-EthAppPortStatusType EthAppPort_RequestAction(uint8_t action)
-{
-    NetMsgCmdActionType msg = {.action = action};
-    ChannelStatusType status =
-        EthAppPortNet_SendEvent(NET_EVT_CMD_ACTION, &msg, sizeof(msg));
-
-    return EthAppPortNet_Status(status);
-}
-
 EthAppPortStatusType EthAppPort_RequestFormatting(
     uint32_t cluster_size,
     uint32_t log_file_size,

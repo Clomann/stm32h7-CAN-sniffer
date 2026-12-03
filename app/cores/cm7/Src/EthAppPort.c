@@ -630,6 +630,59 @@ static void EthAppPort_Reply(
     }
 }
 
+/* Starts the logger unless a job blocks it; OK means accepted: the start is
+ * pending and counts as logging from now on (D13), the logger runs a few
+ * polls later. */
+static void EthAppPort_HandleLogStart(const ChannelFrameType *frame)
+{
+    NetMsgLogStartType msg;
+    uint8_t blocked;
+
+    memcpy(&msg, frame->payload, sizeof(msg));
+
+    blocked = EthAppPort_BlockingJobs(NET_REQ_LOG_START);
+    if (0U != blocked)
+    {
+        EthAppPort_Reply(
+            NET_REQ_LOG_START,
+            msg.req_id,
+            NET_MSG_REPLY_BLOCKED,
+            blocked,
+            0U
+        );
+        return;
+    }
+
+    WebInterface_GetActionHook(1U);
+    EthAppPort_Reply(NET_REQ_LOG_START, msg.req_id, NET_MSG_REPLY_OK, 0U, 0U);
+}
+
+/* Stops the logger or a pending start. No job blocks it (an empty row), but
+ * the check stays, so the table alone decides. */
+static void EthAppPort_HandleLogStop(const ChannelFrameType *frame)
+{
+    NetMsgLogStopType msg;
+    uint8_t blocked;
+
+    memcpy(&msg, frame->payload, sizeof(msg));
+
+    blocked = EthAppPort_BlockingJobs(NET_REQ_LOG_STOP);
+    if (0U != blocked)
+    {
+        EthAppPort_Reply(
+            NET_REQ_LOG_STOP,
+            msg.req_id,
+            NET_MSG_REPLY_BLOCKED,
+            blocked,
+            0U
+        );
+        return;
+    }
+
+    WebInterface_GetActionHook(0U);
+    EthAppPort_Reply(NET_REQ_LOG_STOP, msg.req_id, NET_MSG_REPLY_OK, 0U, 0U);
+}
+
 /* Erases the upload slot unless a job blocks it. */
 static void EthAppPort_HandlePrepare(const ChannelFrameType *frame)
 {
@@ -763,13 +816,6 @@ static void EthAppPort_HandleFrame(const ChannelFrameType *frame)
 {
     switch (frame->type)
     {
-    case NET_EVT_CMD_ACTION: {
-        NetMsgCmdActionType msg;
-
-        memcpy(&msg, frame->payload, sizeof(msg));
-        WebInterface_GetActionHook(msg.action);
-        break;
-    }
     case NET_EVT_CMD_FORMAT: {
         NetMsgCmdFormatType msg;
 
@@ -806,6 +852,12 @@ static void EthAppPort_HandleFrame(const ChannelFrameType *frame)
         }
         break;
     }
+    case NET_REQ_LOG_START:
+        EthAppPort_HandleLogStart(frame);
+        break;
+    case NET_REQ_LOG_STOP:
+        EthAppPort_HandleLogStop(frame);
+        break;
     case NET_REQ_FW_PREPARE:
         EthAppPort_HandlePrepare(frame);
         break;

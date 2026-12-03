@@ -92,6 +92,7 @@ static const FsCustomRedirectType FsCustomRedirects[] = {
 #define IAP_APPLY_PATH            "/iap/apply"
 #define APP_VERSION_PATH          "/api/version"
 #define APP_CARD_PATH             "/api/card"
+#define FORM_RESULT_PATH          "/result/"
 
 /* WARNING: Not thread-safe. MetaData/StatusData shared across requests.
  * Assumes single-threaded or serialized HTTP request processing. */
@@ -273,6 +274,7 @@ static const FsCustomRouteType FsCustomRoutes[] = {
     ),
     FS_CUSTOM_ROUTE(IAP_PREPARE_PATH, FsCustomIap_OpenPrepare),
     FS_CUSTOM_ROUTE(IAP_APPLY_PATH, FsCustomIap_OpenApply),
+    FS_CUSTOM_ROUTE(FORM_RESULT_PATH, FsCustomForm_OpenResult),
     /* The longer path first: the other one is its prefix. */
     FS_CUSTOM_ROUTE(FS_CUSTOM_REDIRECT_BUSY_PATH, FsCustom_OpenBusyRedirect),
     FS_CUSTOM_ROUTE(FS_CUSTOM_REDIRECT_PATH, FsCustom_OpenPostRedirect),

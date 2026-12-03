@@ -63,6 +63,7 @@ add_library(eth STATIC
     ${HTTP_DIR}/src/ethernetif.c
     ${HTTP_DIR}/src/fs_custom.c
     ${HTTP_DIR}/src/fs_custom_api.c
+    ${HTTP_DIR}/src/fs_custom_form.c
     ${HTTP_DIR}/src/fs_custom_iap.c
     ${HTTP_DIR}/src/fs_custom_json.c
     ${HTTP_DIR}/src/fs_custom_logger.c

@@ -116,12 +116,9 @@ const char *app_control_cgi_handler(
     char *pcValue[]
 )
 {
-    EthAppPortStatusType status =
-        appCtrlCgiHandler(iIndex, iNumParams, pcParam, pcValue);
-
-    /* uri to send after cgi call: a redirect to /can.shtml */
-    return (ETH_APP_PORT_OK == status) ? FS_CUSTOM_REDIRECT_PATH
-                                       : FS_CUSTOM_REDIRECT_BUSY_PATH;
+    /* uri to send after cgi call: a redirect to /can.shtml, for Start and
+     * Stop through the route that sends the request */
+    return appCtrlCgiHandler(iIndex, iNumParams, pcParam, pcValue);
 }
 
 /**
