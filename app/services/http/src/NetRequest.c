@@ -10,6 +10,8 @@
 
 /* The request kinds, one pool entry each, positional. */
 static const uint16_t NetRequestTypes[] = {
+    NET_REQ_LOG_START,
+    NET_REQ_LOG_STOP,
     NET_REQ_FW_PREPARE,
     NET_REQ_FW_APPLY,
     NET_REQ_FW_VERIFY_RESET,

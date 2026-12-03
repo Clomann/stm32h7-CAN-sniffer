@@ -36,10 +36,8 @@ typedef uint8_t EthAppPortStatusType;
 /* Commands are events: they return at once and take effect when the
  * application side runs EthAppPort_Process(). They keep their order.
  * ETH_APP_PORT_NOT_OK: the event was not sent (Channel full) and has no
- * effect. */
+ * effect. Start and stop are requests (NET_REQ_LOG_*, see Requests). */
 
-/* 0 = stop logging, 1 = start logging. */
-EthAppPortStatusType EthAppPort_RequestAction(uint8_t action);
 EthAppPortStatusType EthAppPort_RequestFormatting(
     uint32_t cluster_size,
     uint32_t log_file_size,

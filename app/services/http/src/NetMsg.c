@@ -73,14 +73,28 @@ _Static_assert(
     "the verify must be blocked by whatever blocks the verify reset"
 );
 
+/* Start: no logging while an image is verified or an upload writes the slot
+ * (D13). */
+#define NET_MSG_BLOCKED_LOG_START                                              \
+    (NET_MSG_JOB_BIT(NET_MSG_JOB_FW_VERIFY)                                    \
+     | NET_MSG_JOB_BIT(NET_MSG_JOB_FW_WRITE))
+_Static_assert(
+    (NET_MSG_BLOCKED_LOG_START & ~NET_MSG_JOBS_DEFINED) == 0U,
+    "undefined job"
+);
+
+/* Stop: always allowed (D13). */
+#define NET_MSG_BLOCKED_LOG_STOP 0U
+
 /* One row per net -> app type, positional, in NetMsgType order: a missing row
  * changes the length and fails the assert below. */
 static const uint8_t NetMsgBlockedBy[] = {
     /* 0, unused                      */ 0U,
-    /* NET_EVT_CMD_ACTION             */ 0U,
     /* NET_EVT_CMD_FORMAT             */ 0U,
     /* NET_EVT_SETTINGS               */ 0U,
     /* NET_EVT_STATUS_WINDOW_REPORTED */ 0U,
+    /* NET_REQ_LOG_START              */ NET_MSG_BLOCKED_LOG_START,
+    /* NET_REQ_LOG_STOP               */ NET_MSG_BLOCKED_LOG_STOP,
     /* NET_REQ_FW_PREPARE             */ NET_MSG_BLOCKED_FW_PREPARE,
     /* NET_REQ_FW_APPLY               */ NET_MSG_BLOCKED_FW_APPLY,
     /* NET_REQ_FW_VERIFY_RESET        */ NET_MSG_BLOCKED_FW_VERIFY_RESET,

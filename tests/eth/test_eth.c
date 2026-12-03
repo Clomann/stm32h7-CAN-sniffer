@@ -137,7 +137,7 @@ void test_HTTP_GET_logger_status_returns_json_from_app_getters(void);
 /* 9: CGI and settings */
 void test_CGI_GET_action_start_calls_the_action_hook(void);
 void test_CGI_GET_action_format_calls_the_formatting_hook(void);
-void test_CGI_GET_action_start_on_a_full_channel_redirects_with_busy(void);
+void test_CGI_GET_action_format_on_a_full_channel_redirects_with_busy(void);
 void test_settings_POST_changes_app_settings_and_redirects(void);
 void test_settings_CGI_GET_changes_valid_settings_only(void);
 
@@ -193,7 +193,6 @@ void test_firmware_upload_is_refused_while_the_logger_runs(void);
 void test_firmware_upload_is_stopped_when_the_app_refuses_its_verify_reset(void
 );
 void test_firmware_upload_twice_verifies_both_images(void);
-
 /* 15: debug and error pages */
 void test_logger_debug_and_errors_render_the_app_values(void);
 
@@ -282,7 +281,8 @@ int main(void)
     RUN_ISOLATED(test_HTTP_GET_logger_status_returns_json_from_app_getters);
     RUN_ISOLATED(test_CGI_GET_action_start_calls_the_action_hook);
     RUN_ISOLATED(test_CGI_GET_action_format_calls_the_formatting_hook);
-    RUN_ISOLATED(test_CGI_GET_action_start_on_a_full_channel_redirects_with_busy
+    RUN_ISOLATED(
+        test_CGI_GET_action_format_on_a_full_channel_redirects_with_busy
     );
     RUN_ISOLATED(test_settings_POST_changes_app_settings_and_redirects);
     RUN_ISOLATED(test_settings_CGI_GET_changes_valid_settings_only);
@@ -1289,21 +1289,22 @@ void test_CGI_GET_action_format_calls_the_formatting_hook(void)
 }
 
 /* A command that does not fit into the Channel is refused visibly: the
- * redirect carries ?msg=busy and the command never reaches the application. */
-void test_CGI_GET_action_start_on_a_full_channel_redirects_with_busy(void)
+ * redirect carries ?msg=busy and the command never reaches the application.
+ * Format, the one command that is still an event. */
+void test_CGI_GET_action_format_on_a_full_channel_redirects_with_busy(void)
 {
     static TcpPeerType accepted;
     static TcpPeerType refused;
 
     bring_up_for_tcp();
-    /* The application does not drain the Channel: each Start takes a slot. */
+    /* The application does not drain the Channel: each Format takes a slot. */
     tcp_peer_pause_app(true);
     for (uint32_t i = 0U; i < CHANNEL_SLOTS; i++)
     {
         http_get(
             &accepted,
             (uint16_t)(50040U + i),
-            "/cancontrol.cgi?action=Start"
+            "/cancontrol.cgi?action=Format"
         );
         TEST_ASSERT_EQUAL_UINT(303U, http_status(&accepted));
         TEST_ASSERT_NOT_NULL(
@@ -1311,7 +1312,7 @@ void test_CGI_GET_action_start_on_a_full_channel_redirects_with_busy(void)
         );
     }
 
-    http_get(&refused, 50050U, "/cancontrol.cgi?action=Start");
+    http_get(&refused, 50050U, "/cancontrol.cgi?action=Format");
 
     TEST_ASSERT_EQUAL_UINT(303U, http_status(&refused));
     TEST_ASSERT_NOT_NULL(
@@ -1321,7 +1322,10 @@ void test_CGI_GET_action_start_on_a_full_channel_redirects_with_busy(void)
     /* Only the commands that fit arrive. */
     tcp_peer_pause_app(false);
     tcp_peer_run(100U);
-    TEST_ASSERT_EQUAL_UINT32(CHANNEL_SLOTS, test_app_hooks.get_action_calls);
+    TEST_ASSERT_EQUAL_UINT32(
+        CHANNEL_SLOTS,
+        test_app_hooks.request_formatting_calls
+    );
 }
 
 void test_settings_POST_changes_app_settings_and_redirects(void)
@@ -1896,9 +1900,10 @@ static void prepare_finish(TcpPeerType *conn, const char *expected_body)
     TEST_ASSERT_EQUAL_STRING(expected_body, body);
 }
 
-/* Fills the net -> app Channel while the application is paused. Stop, as a
- * start would block a prepare (LOGGING). */
-static void fill_channel_with_stops(uint16_t first_port)
+/* Fills the net -> app Channel while the application is paused. Format: the
+ * one command that is still an event, so each takes a slot (a request that
+ * does not fit would wait instead). */
+static void fill_channel_with_formats(uint16_t first_port)
 {
     static TcpPeerType conn;
 
@@ -1911,7 +1916,7 @@ static void fill_channel_with_stops(uint16_t first_port)
         http_get(
             &conn,
             (uint16_t)(first_port + i),
-            "/cancontrol.cgi?action=Stop"
+            "/cancontrol.cgi?action=Format"
         );
         status = http_status(&conn);
         TEST_ASSERT_EQUAL_UINT(303U, status);
@@ -1931,7 +1936,7 @@ void test_iap_prepare_on_a_full_channel_is_sent_once_there_is_room(void)
 
     bring_up_for_tcp();
     tcp_peer_pause_app(true);
-    fill_channel_with_stops(50500U);
+    fill_channel_with_formats(50500U);
     prepare_start(&prepare, 50510U);
     tcp_peer_run(1000U);
     TEST_ASSERT_FALSE(prepare.fin_received);
@@ -1939,7 +1944,10 @@ void test_iap_prepare_on_a_full_channel_is_sent_once_there_is_room(void)
 
     tcp_peer_pause_app(false);
     prepare_finish(&prepare, PREPARE_SLOT_ERASED);
-    TEST_ASSERT_EQUAL_UINT32(CHANNEL_SLOTS, test_app_hooks.get_action_calls);
+    TEST_ASSERT_EQUAL_UINT32(
+        CHANNEL_SLOTS,
+        test_app_hooks.request_formatting_calls
+    );
     TEST_ASSERT_EQUAL_UINT32(1U, test_app_hooks.prepare_fw_upload_calls);
 }
 
@@ -2006,13 +2014,16 @@ void test_iap_prepare_closed_while_waiting_to_be_sent_is_never_sent(void)
 
     bring_up_for_tcp();
     tcp_peer_pause_app(true);
-    fill_channel_with_stops(50540U);
+    fill_channel_with_formats(50540U);
     prepare_start(&prepare, 50550U);
     prepare_abort(&prepare);
 
     tcp_peer_pause_app(false);
     tcp_peer_run(1000U);
-    TEST_ASSERT_EQUAL_UINT32(CHANNEL_SLOTS, test_app_hooks.get_action_calls);
+    TEST_ASSERT_EQUAL_UINT32(
+        CHANNEL_SLOTS,
+        test_app_hooks.request_formatting_calls
+    );
     TEST_ASSERT_EQUAL_UINT32(0U, test_app_hooks.prepare_fw_upload_calls);
 }
 
@@ -2354,7 +2365,7 @@ void test_firmware_upload_verify_on_a_full_channel_is_sent_once_there_is_room(
     bring_up_for_tcp();
     upload_start(&upload, 50640U);
     tcp_peer_pause_app(true);
-    fill_channel_with_stops(50641U);
+    fill_channel_with_formats(50641U);
     upload_finish(&upload);
     assert_upload_status(50649U, "ready", "none");
 
@@ -2374,14 +2385,17 @@ void test_firmware_upload_on_a_full_channel_is_refused_before_it_begins(void)
 
     bring_up_for_tcp();
     tcp_peer_pause_app(true);
-    fill_channel_with_stops(50620U);
+    fill_channel_with_formats(50620U);
     http_post(&upload, 50628U, "/iap/upload", UploadImage, UPLOAD_LEN);
     TEST_ASSERT_EQUAL_UINT32(0U, test_app_hooks.ingest_begin_calls);
     assert_upload_status(50629U, "error", "busy");
 
     tcp_peer_pause_app(false);
     tcp_peer_run(1000U);
-    TEST_ASSERT_EQUAL_UINT32(CHANNEL_SLOTS, test_app_hooks.get_action_calls);
+    TEST_ASSERT_EQUAL_UINT32(
+        CHANNEL_SLOTS,
+        test_app_hooks.request_formatting_calls
+    );
     TEST_ASSERT_EQUAL_UINT32(0U, test_app_hooks.reset_fw_verify_calls);
 }
 
