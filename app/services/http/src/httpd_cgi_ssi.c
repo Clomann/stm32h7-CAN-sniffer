@@ -88,7 +88,7 @@ const char *CAN_config_CGI_Handler(
     char *pcValue[]
 )
 {
-    EthAppPortStatusType status = ETH_APP_PORT_OK;
+    const char *page = FS_CUSTOM_REDIRECT_PATH;
 
     if (iIndex == 1)
     {
@@ -98,12 +98,13 @@ const char *CAN_config_CGI_Handler(
         {
             HttpdSettings_Parse(&settings, pcParam[i], pcValue[i]);
         }
-        status = EthAppPort_RequestSettings(&settings);
+        FsCustomForm_SetSettings(&settings);
+        page = FS_CUSTOM_RESULT_SETTINGS_PATH;
     }
 
-    /* uri to send after cgi call: a redirect to /can.shtml */
-    return (ETH_APP_PORT_OK == status) ? FS_CUSTOM_REDIRECT_PATH
-                                       : FS_CUSTOM_REDIRECT_BUSY_PATH;
+    /* uri to send after cgi call: a redirect to /can.shtml, for the settings
+     * through the route that sends them */
+    return page;
 }
 
 /**

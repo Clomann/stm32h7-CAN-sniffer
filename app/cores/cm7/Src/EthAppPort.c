@@ -683,6 +683,37 @@ static void EthAppPort_HandleLogStop(const ChannelFrameType *frame)
     EthAppPort_Reply(NET_REQ_LOG_STOP, msg.req_id, NET_MSG_REPLY_OK, 0U, 0U);
 }
 
+/* Takes the CAN settings of one form unless a job blocks them: a running
+ * logger is not reconfigured. */
+static void EthAppPort_HandleSettings(const ChannelFrameType *frame)
+{
+    NetMsgSettingsType msg;
+    uint8_t blocked;
+
+    memcpy(&msg, frame->payload, sizeof(msg));
+
+    blocked = EthAppPort_BlockingJobs(NET_REQ_SETTINGS);
+    if (0U != blocked)
+    {
+        EthAppPort_Reply(
+            NET_REQ_SETTINGS,
+            msg.req_id,
+            NET_MSG_REPLY_BLOCKED,
+            blocked,
+            0U
+        );
+        return;
+    }
+
+    SettingsHandler_SetCan1(msg.can1_baudrate, msg.can1_mode);
+    SettingsHandler_SetCan2(msg.can2_baudrate, msg.can2_mode);
+    if (msg.apply != 0U)
+    {
+        SettingsHandler_ApplyRequestCallback();
+    }
+    EthAppPort_Reply(NET_REQ_SETTINGS, msg.req_id, NET_MSG_REPLY_OK, 0U, 0U);
+}
+
 /* Erases the upload slot unless a job blocks it. */
 static void EthAppPort_HandlePrepare(const ChannelFrameType *frame)
 {
@@ -840,23 +871,14 @@ static void EthAppPort_HandleFrame(const ChannelFrameType *frame)
         }
         break;
     }
-    case NET_EVT_SETTINGS: {
-        NetMsgSettingsType msg;
-
-        memcpy(&msg, frame->payload, sizeof(msg));
-        SettingsHandler_SetCan1(msg.can1_baudrate, msg.can1_mode);
-        SettingsHandler_SetCan2(msg.can2_baudrate, msg.can2_mode);
-        if (msg.apply != 0U)
-        {
-            SettingsHandler_ApplyRequestCallback();
-        }
-        break;
-    }
     case NET_REQ_LOG_START:
         EthAppPort_HandleLogStart(frame);
         break;
     case NET_REQ_LOG_STOP:
         EthAppPort_HandleLogStop(frame);
+        break;
+    case NET_REQ_SETTINGS:
+        EthAppPort_HandleSettings(frame);
         break;
     case NET_REQ_FW_PREPARE:
         EthAppPort_HandlePrepare(frame);
