@@ -631,11 +631,10 @@ void httpd_post_finished(
                     ps->val[ps->vlen] = 0;
                     HttpdSettings_Parse(&ps->settings, ps->key, ps->val);
                 }
-                if (ETH_APP_PORT_OK
-                    != EthAppPort_RequestSettings(&ps->settings))
-                {
-                    page = FS_CUSTOM_REDIRECT_BUSY_PATH;
-                }
+                /* Its route sends the settings, the reply renders the
+                 * redirect. */
+                FsCustomForm_SetSettings(&ps->settings);
+                page = FS_CUSTOM_RESULT_SETTINGS_PATH;
             }
             else if (ps->iap_failed != 0u)
             {

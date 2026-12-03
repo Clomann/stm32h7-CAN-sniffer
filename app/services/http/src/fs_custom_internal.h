@@ -7,6 +7,7 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "EthAppPort.h"
 #include "fs_custom.h"
 
 #define JSON_RESPONSE_HEADER                                                   \
@@ -79,6 +80,10 @@ int FsCustomIap_OpenApply(struct fs_file *file, const char *name);
 
 /* fs_custom_form.c: /result/..., the deferred routes of the forms. */
 int FsCustomForm_OpenResult(struct fs_file *file, const char *name);
+
+/* The settings of the form that answers FS_CUSTOM_RESULT_SETTINGS_PATH; that
+ * route takes them once. Opened without them, the route is not found. */
+void FsCustomForm_SetSettings(const EthAppPortSettingsType *settings);
 
 /* fs_custom_logger.c: /logger/... */
 bool FsCustomLogger_RenderStatus(

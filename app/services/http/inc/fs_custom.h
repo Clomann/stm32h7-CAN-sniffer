@@ -9,12 +9,13 @@
 #define FS_CUSTOM_REDIRECT_PATH      "/postredir"
 #define FS_CUSTOM_REDIRECT_BUSY_PATH "/postredir/busy"
 
-/* Result routes of the form requests (start, stop): the CGI handler answers
- * one of these paths, and httpd opens it in the same call. Opening it sends
- * the request; the connection waits for the reply, which renders the redirect
- * (D11). */
-#define FS_CUSTOM_RESULT_START_PATH "/result/start"
-#define FS_CUSTOM_RESULT_STOP_PATH  "/result/stop"
+/* Result routes of the form requests (start, stop, settings): the CGI handler
+ * or the POST answers one of these paths, and httpd opens it in the same
+ * call. Opening it sends the request; the connection waits for the reply,
+ * which renders the redirect (D11). */
+#define FS_CUSTOM_RESULT_START_PATH    "/result/start"
+#define FS_CUSTOM_RESULT_STOP_PATH     "/result/stop"
+#define FS_CUSTOM_RESULT_SETTINGS_PATH "/result/settings"
 
 /* Why the web side refused a request. A code inside the firmware; the client
  * sees a token for it (the JSON "reason" of the IAP routes and of

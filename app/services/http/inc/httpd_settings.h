@@ -2,8 +2,8 @@
 
 /* Parsing of the CAN settings form (/can.cgi as CGI GET or POST). The pairs
  * of one request are collected into an EthAppPortSettingsType, which the
- * caller sends with EthAppPort_RequestSettings() when the request is
- * complete. */
+ * caller hands to FsCustomForm_SetSettings() when the request is complete
+ * and answers with FS_CUSTOM_RESULT_SETTINGS_PATH. */
 
 #include "EthAppPort.h"
 

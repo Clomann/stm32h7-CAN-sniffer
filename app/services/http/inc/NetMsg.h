@@ -16,14 +16,13 @@ typedef uint16_t NetMsgType;
 
 /* Commands (fire and forget) */
 #define NET_EVT_CMD_FORMAT ((NetMsgType)1U)
-/* Settings */
-#define NET_EVT_SETTINGS ((NetMsgType)2U)
 /* Telemetry */
-#define NET_EVT_STATUS_WINDOW_REPORTED ((NetMsgType)3U)
+#define NET_EVT_STATUS_WINDOW_REPORTED ((NetMsgType)2U)
 /* Requests: each one gets exactly one reply (NetMsgReplyType), also when it
  * is refused. The payload starts with the uint32_t req_id. */
-#define NET_REQ_LOG_START       ((NetMsgType)4U)
-#define NET_REQ_LOG_STOP        ((NetMsgType)5U)
+#define NET_REQ_LOG_START       ((NetMsgType)3U)
+#define NET_REQ_LOG_STOP        ((NetMsgType)4U)
+#define NET_REQ_SETTINGS        ((NetMsgType)5U)
 #define NET_REQ_FW_PREPARE      ((NetMsgType)6U)
 #define NET_REQ_FW_APPLY        ((NetMsgType)7U)
 #define NET_REQ_FW_VERIFY_RESET ((NetMsgType)8U)
@@ -62,9 +61,11 @@ typedef struct
     uint32_t req_id;
 } NetMsgLogStopType;
 
-/* A baudrate or mode of 0 keeps the current value. */
+/* The CAN settings of one form. A baudrate or mode of 0 keeps the current
+ * value. */
 typedef struct
 {
+    uint32_t req_id;
     uint32_t can1_baudrate; /* bit/s */
     uint32_t can2_baudrate;
     uint8_t can1_mode; /* 1 = normal, 2 = listen only, 3 = off */
@@ -116,9 +117,9 @@ typedef uint8_t NetMsgReplyStatusType;
 #define NET_MSG_REPLY_BLOCKED ((NetMsgReplyStatusType)1U) /* see blocked_by */
 #define NET_MSG_REPLY_FAILED  ((NetMsgReplyStatusType)2U) /* see reason */
 
-/* One reply envelope for all requests. For a short request (prepare, stop) it
- * is the result; for a long or delayed job (verify, start) only accepted or
- * refused, its progress stays in the snapshot. */
+/* One reply envelope for all requests. For a short request (prepare, stop,
+ * settings) it is the result; for a long or delayed job (verify, start) only
+ * accepted or refused, its progress stays in the snapshot. */
 typedef struct
 {
     uint32_t req_id; /* of the request */

@@ -60,24 +60,6 @@ EthAppPortStatusType EthAppPort_RequestFormatting(
     return EthAppPortNet_Status(status);
 }
 
-/* --- Settings ----------------------------------------------------------- */
-
-EthAppPortStatusType
-EthAppPort_RequestSettings(const EthAppPortSettingsType *settings)
-{
-    NetMsgSettingsType msg = {
-        .can1_baudrate = settings->can1.baudrate,
-        .can2_baudrate = settings->can2.baudrate,
-        .can1_mode     = settings->can1.mode,
-        .can2_mode     = settings->can2.mode,
-        .apply         = settings->apply,
-    };
-    ChannelStatusType status =
-        EthAppPortNet_SendEvent(NET_EVT_SETTINGS, &msg, sizeof(msg));
-
-    return EthAppPortNet_Status(status);
-}
-
 /* --- Requests ----------------------------------------------------------- */
 
 EthAppPortStatusType
