@@ -193,6 +193,14 @@ void test_firmware_upload_is_refused_while_the_logger_runs(void);
 void test_firmware_upload_is_stopped_when_the_app_refuses_its_verify_reset(void
 );
 void test_firmware_upload_twice_verifies_both_images(void);
+void test_log_start_is_refused_while_an_image_is_verified(void);
+void test_log_start_is_refused_while_an_upload_writes_the_slot(void);
+void test_log_start_is_refused_by_the_app_when_a_verify_starts_after_the_check(
+    void
+);
+void test_log_start_while_one_is_in_flight_redirects_with_busy(void);
+void test_log_stop_is_accepted_while_an_image_is_verified(void);
+void test_settings_are_refused_while_the_logger_runs(void);
 void test_settings_POST_closed_mid_body_sends_no_settings(void);
 
 /* 15: debug and error pages */
@@ -339,6 +347,14 @@ int main(void)
         test_firmware_upload_is_stopped_when_the_app_refuses_its_verify_reset
     );
     RUN_ISOLATED(test_firmware_upload_twice_verifies_both_images);
+    RUN_ISOLATED(test_log_start_is_refused_while_an_image_is_verified);
+    RUN_ISOLATED(test_log_start_is_refused_while_an_upload_writes_the_slot);
+    RUN_ISOLATED(
+        test_log_start_is_refused_by_the_app_when_a_verify_starts_after_the_check
+    );
+    RUN_ISOLATED(test_log_start_while_one_is_in_flight_redirects_with_busy);
+    RUN_ISOLATED(test_log_stop_is_accepted_while_an_image_is_verified);
+    RUN_ISOLATED(test_settings_are_refused_while_the_logger_runs);
     RUN_ISOLATED(test_settings_POST_closed_mid_body_sends_no_settings);
     RUN_ISOLATED(test_logger_debug_and_errors_render_the_app_values);
     RUN_ISOLATED(
@@ -2462,6 +2478,150 @@ void test_firmware_upload_twice_verifies_both_images(void)
     TEST_ASSERT_EQUAL_UINT32(2U, test_app_hooks.reset_fw_verify_calls);
     TEST_ASSERT_EQUAL_UINT32(2U, test_app_hooks.request_fw_verify_calls);
     assert_upload_status(50653U, "ready", "none");
+}
+
+/* Start, stop and the CAN settings are requests too: the form route answers
+ * once the application has replied, with the reason in ?msg= when refused. */
+
+#define REDIRECT_PLAIN "\r\nLocation: /can.shtml\r\n"
+#define REDIRECT_BUSY  "\r\nLocation: /can.shtml?msg=busy\r\n"
+#define REDIRECT_LOGGER_RUNNING                                                \
+    "\r\nLocation: /can.shtml?msg=logger_running\r\n"
+#define REDIRECT_VERIFY_RUNNING                                                \
+    "\r\nLocation: /can.shtml?msg=verify_running\r\n"
+#define REDIRECT_UPLOAD_RUNNING                                                \
+    "\r\nLocation: /can.shtml?msg=upload_running\r\n"
+
+/* The answer of a form route: a 303 with this Location line. */
+static void assert_form_redirect(TcpPeerType *conn, const char *location)
+{
+    unsigned status;
+    const char *text;
+    const char *found;
+
+    status = http_status(conn);
+    TEST_ASSERT_EQUAL_UINT(303U, status);
+    text  = response_text(conn);
+    found = strstr(text, location);
+    TEST_ASSERT_NOT_NULL_MESSAGE(found, text);
+}
+
+/* Runs until a form route has answered, closes, and checks the redirect. */
+static void form_finish(TcpPeerType *conn, const char *location)
+{
+    bool fin;
+    bool closed;
+
+    fin = tcp_peer_wait_fin(conn);
+    TEST_ASSERT_TRUE(fin);
+    closed = tcp_peer_close(conn);
+    TEST_ASSERT_TRUE(closed);
+    assert_form_redirect(conn, location);
+}
+
+void test_log_start_is_refused_while_an_image_is_verified(void)
+{
+    static TcpPeerType start;
+
+    test_app_hooks.fw_verify_state = 2U; /* verifying */
+
+    bring_up_for_tcp();
+    http_get(&start, 50700U, "/cancontrol.cgi?action=Start");
+
+    assert_form_redirect(&start, REDIRECT_VERIFY_RUNNING);
+    TEST_ASSERT_EQUAL_UINT32(0U, test_app_hooks.get_action_calls);
+}
+
+void test_log_start_is_refused_while_an_upload_writes_the_slot(void)
+{
+    static TcpPeerType start;
+
+    test_app_hooks.fw_write_active = 1U;
+
+    bring_up_for_tcp();
+    http_get(&start, 50701U, "/cancontrol.cgi?action=Start");
+
+    assert_form_redirect(&start, REDIRECT_UPLOAD_RUNNING);
+    TEST_ASSERT_EQUAL_UINT32(0U, test_app_hooks.get_action_calls);
+}
+
+/* The application has the final say: the verify starts after the web side
+ * checked the snapshot, so only the application's check can refuse. */
+void test_log_start_is_refused_by_the_app_when_a_verify_starts_after_the_check(
+    void
+)
+{
+    static TcpPeerType start;
+
+    bring_up_for_tcp();
+    tcp_peer_pause_app(true);
+    iap_request_start(&start, 50702U, "/cancontrol.cgi?action=Start");
+    test_app_hooks.fw_verify_state = 2U; /* verifying */
+
+    tcp_peer_pause_app(false);
+    form_finish(&start, REDIRECT_VERIFY_RUNNING);
+    TEST_ASSERT_EQUAL_UINT32(0U, test_app_hooks.get_action_calls);
+}
+
+/* One start at a time: a second one while the first waits for its reply is
+ * answered at once. */
+void test_log_start_while_one_is_in_flight_redirects_with_busy(void)
+{
+    static TcpPeerType first;
+    static TcpPeerType second;
+
+    bring_up_for_tcp();
+    tcp_peer_pause_app(true);
+    iap_request_start(&first, 50703U, "/cancontrol.cgi?action=Start");
+    http_get(&second, 50704U, "/cancontrol.cgi?action=Start");
+    assert_form_redirect(&second, REDIRECT_BUSY);
+
+    tcp_peer_pause_app(false);
+    form_finish(&first, REDIRECT_PLAIN);
+    TEST_ASSERT_EQUAL_UINT32(1U, test_app_hooks.get_action_calls);
+    TEST_ASSERT_EQUAL_UINT8(1U, test_app_hooks.last_action);
+}
+
+/* Stopping is never refused (D13), not even while firmware work runs. */
+void test_log_stop_is_accepted_while_an_image_is_verified(void)
+{
+    static TcpPeerType stop;
+
+    test_app_hooks.fw_verify_state = 2U; /* verifying */
+
+    bring_up_for_tcp();
+    http_get(&stop, 50705U, "/cancontrol.cgi?action=Stop");
+
+    assert_form_redirect(&stop, REDIRECT_PLAIN);
+    TEST_ASSERT_EQUAL_UINT32(1U, test_app_hooks.get_action_calls);
+    TEST_ASSERT_EQUAL_UINT8(0U, test_app_hooks.last_action);
+}
+
+/* A running logger is not reconfigured: no value changes, nothing is
+ * applied. */
+void test_settings_are_refused_while_the_logger_runs(void)
+{
+    static TcpPeerType conn;
+    static const char body[] =
+        "baud1=500000&mode1=2&baud2=1000000&action=apply";
+
+    test_app_hooks.tracer_running = 1U;
+
+    bring_up_for_tcp();
+    http_post(
+        &conn,
+        50706U,
+        "/can.cgi",
+        (const uint8_t *)body,
+        sizeof(body) - 1U
+    );
+
+    assert_form_redirect(&conn, REDIRECT_LOGGER_RUNNING);
+    TEST_ASSERT_EQUAL_UINT32(250000U, AppSettings.can1.baudrate);
+    TEST_ASSERT_EQUAL_UINT8(FDCAN_MODE_1, AppSettings.can1.mode);
+    TEST_ASSERT_EQUAL_UINT32(250000U, AppSettings.can2.baudrate);
+    TEST_ASSERT_EQUAL_UINT8(0U, AppSettings.updated);
+    TEST_ASSERT_EQUAL_UINT32(0U, test_app_hooks.settings_apply_calls);
 }
 
 /* httpd also ends a POST closed mid-body through httpd_post_finished(), but
