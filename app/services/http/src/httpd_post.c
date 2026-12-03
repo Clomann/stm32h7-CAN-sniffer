@@ -631,10 +631,14 @@ void httpd_post_finished(
                     ps->val[ps->vlen] = 0;
                     HttpdSettings_Parse(&ps->settings, ps->key, ps->val);
                 }
-                /* Its route sends the settings, the reply renders the
-                 * redirect. */
-                FsCustomForm_SetSettings(&ps->settings);
-                page = FS_CUSTOM_RESULT_SETTINGS_PATH;
+                /* Only a complete form: httpd also ends a POST closed
+                 * mid-body here, and then opens no response. Its route
+                 * sends the settings, the reply renders the redirect. */
+                if (ps->received == ps->content_len)
+                {
+                    FsCustomForm_SetSettings(&ps->settings);
+                    page = FS_CUSTOM_RESULT_SETTINGS_PATH;
+                }
             }
             else if (ps->iap_failed != 0u)
             {
