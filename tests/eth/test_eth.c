@@ -193,6 +193,8 @@ void test_firmware_upload_is_refused_while_the_logger_runs(void);
 void test_firmware_upload_is_stopped_when_the_app_refuses_its_verify_reset(void
 );
 void test_firmware_upload_twice_verifies_both_images(void);
+void test_settings_POST_closed_mid_body_sends_no_settings(void);
+
 /* 15: debug and error pages */
 void test_logger_debug_and_errors_render_the_app_values(void);
 
@@ -337,6 +339,7 @@ int main(void)
         test_firmware_upload_is_stopped_when_the_app_refuses_its_verify_reset
     );
     RUN_ISOLATED(test_firmware_upload_twice_verifies_both_images);
+    RUN_ISOLATED(test_settings_POST_closed_mid_body_sends_no_settings);
     RUN_ISOLATED(test_logger_debug_and_errors_render_the_app_values);
     RUN_ISOLATED(
         test_snapshot_publishes_state_at_once_and_counters_after_the_period
@@ -2459,6 +2462,43 @@ void test_firmware_upload_twice_verifies_both_images(void)
     TEST_ASSERT_EQUAL_UINT32(2U, test_app_hooks.reset_fw_verify_calls);
     TEST_ASSERT_EQUAL_UINT32(2U, test_app_hooks.request_fw_verify_calls);
     assert_upload_status(50653U, "ready", "none");
+}
+
+/* httpd also ends a POST closed mid-body through httpd_post_finished(), but
+ * opens no response: the pairs received so far are not sent, now or by a
+ * later request for the result route. */
+void test_settings_POST_closed_mid_body_sends_no_settings(void)
+{
+    static TcpPeerType post;
+    static TcpPeerType result;
+    static const char hdr[]  = "POST /can.cgi HTTP/1.1\r\n"
+                               "Host: can-sniffer.local\r\n"
+                               "Content-Length: 64\r\n\r\n";
+    static const char part[] = "baud1=500000&mode1=2&";
+    bool connected;
+    bool sent;
+    bool closed;
+    unsigned status;
+
+    bring_up_for_tcp();
+    connected = tcp_peer_connect(&post, 50707U);
+    TEST_ASSERT_TRUE(connected);
+    sent = tcp_peer_send(&post, hdr, sizeof(hdr) - 1U);
+    TEST_ASSERT_TRUE(sent);
+    sent = tcp_peer_send(&post, part, sizeof(part) - 1U);
+    TEST_ASSERT_TRUE(sent);
+    tcp_peer_run(100U);
+    closed = tcp_peer_close(&post);
+    TEST_ASSERT_TRUE(closed);
+    tcp_peer_run(100U);
+
+    http_get(&result, 50708U, "/result/settings");
+    status = http_status(&result);
+    TEST_ASSERT_EQUAL_UINT(404U, status);
+
+    TEST_ASSERT_EQUAL_UINT32(250000U, AppSettings.can1.baudrate);
+    TEST_ASSERT_EQUAL_UINT8(FDCAN_MODE_1, AppSettings.can1.mode);
+    TEST_ASSERT_EQUAL_UINT8(0U, AppSettings.updated);
 }
 
 /* ===== 15: debug and error pages ===== */
