@@ -56,6 +56,18 @@ static const FsCustomRedirectType FsCustomRedirects[] = {
         FS_CUSTOM_REASON_BUSY,
         "/can.shtml?msg=" FS_CUSTOM_REASON_TOKEN_BUSY
     ),
+    FS_CUSTOM_REDIRECT(
+        FS_CUSTOM_REASON_LOGGER_RUNNING,
+        "/can.shtml?msg=" FS_CUSTOM_REASON_TOKEN_LOGGER_RUNNING
+    ),
+    FS_CUSTOM_REDIRECT(
+        FS_CUSTOM_REASON_VERIFY_RUNNING,
+        "/can.shtml?msg=" FS_CUSTOM_REASON_TOKEN_VERIFY_RUNNING
+    ),
+    FS_CUSTOM_REDIRECT(
+        FS_CUSTOM_REASON_UPLOAD_RUNNING,
+        "/can.shtml?msg=" FS_CUSTOM_REASON_TOKEN_UPLOAD_RUNNING
+    ),
 };
 
 #if LWIP_HTTPD_CUSTOM_FILES
@@ -89,26 +101,48 @@ static char DebugData[JSON_RESPONSE_HEADER_SIZE + CANLOG_MAX_DEBUG_SIZE];
 static char ConfigData[CANLOG_MAX_CONFIG_SIZE];
 static char IapStatusData[IAP_STATUS_MAX_SIZE];
 
-int FsCustom_OpenRedirect(struct fs_file *file, FsCustomReasonType reason)
+const char *FsCustom_RedirectReply(FsCustomReasonType reason, int *length)
 {
-    const FsCustomRedirectType *redirect = NULL;
-
     for (uint32_t i = 0; i < LWIP_ARRAYSIZE(FsCustomRedirects); i++)
     {
         if (reason == FsCustomRedirects[i].reason)
         {
-            redirect = &FsCustomRedirects[i];
-            break;
+            *length = (int)FsCustomRedirects[i].reply_length;
+            return FsCustomRedirects[i].reply;
         }
     }
 
-    if (NULL == redirect)
+    *length = 0;
+    return NULL;
+}
+
+int FsCustom_RedirectMaxLength(void)
+{
+    size_t longest = 0U;
+
+    for (uint32_t i = 0; i < LWIP_ARRAYSIZE(FsCustomRedirects); i++)
+    {
+        if (FsCustomRedirects[i].reply_length > longest)
+        {
+            longest = FsCustomRedirects[i].reply_length;
+        }
+    }
+
+    return (int)longest;
+}
+
+int FsCustom_OpenRedirect(struct fs_file *file, FsCustomReasonType reason)
+{
+    int length        = 0;
+    const char *reply = FsCustom_RedirectReply(reason, &length);
+
+    if (NULL == reply)
     {
         return 0;
     }
 
-    file->data = redirect->reply;
-    file->len  = (int)redirect->reply_length;
+    file->data = reply;
+    file->len  = length;
     file->flags =
         FS_FILE_FLAGS_HEADER_INCLUDED | FS_FILE_FLAGS_HEADER_PERSISTENT;
     file->index = 0;
