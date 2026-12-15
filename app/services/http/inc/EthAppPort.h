@@ -6,7 +6,7 @@
  * modules directly.
  *
  * Events are NetMsg messages over a Channel (network side: EthAppPortNet.c);
- * the application side (app/cores/cm7/Src/EthAppPort.c) handles them and
+ * the application side (app/cores/cm7/Src/EthAppPortApp.c) handles them and
  * implements the other functions directly. Telemetry and state are read from
  * the snapshot the application side publishes.
  *
@@ -15,7 +15,7 @@
  * Channel, which EthAppPortNet_Process() drains on the network side.
  *
  * The log read (EthAppPort_RequestLogFileRead) only queues work. The
- * application completes it later from EthAppPort_Process() by calling
+ * application completes it later from EthAppPortApp_Process() by calling
  * EthAppPort_LogFileReadDone, which the web side implements; never from
  * inside the request. */
 
@@ -33,7 +33,7 @@ typedef uint8_t EthAppPortStatusType;
 /* --- Commands (Core0Task0) ---------------------------------------------- */
 
 /* Commands are events: they return at once and take effect when the
- * application side runs EthAppPort_Process(). They keep their order.
+ * application side runs EthAppPortApp_Process(). They keep their order.
  * ETH_APP_PORT_NOT_OK: the event was not sent (Channel full) and has no
  * effect. Start and stop are requests (NET_REQ_LOG_*, see Requests). */
 
@@ -96,8 +96,8 @@ EthAppPort_SendRequest(uint16_t type, const void *payload, uint16_t len);
 /* --- Telemetry and state (snapshot) ------------------------------------- */
 
 /* The latest snapshot. NetMsgStateType is current as of the application side's
- * last EthAppPort_Process(), the rest at most NET_MSG_SNAPSHOT_PERIOD_MS old.
- * Network side only; the copy stays valid until the next call. */
+ * last EthAppPortApp_Process(), the rest at most NET_MSG_SNAPSHOT_PERIOD_MS
+ * old. Network side only; the copy stays valid until the next call. */
 const NetMsgSnapshotType *EthAppPort_GetSnapshot(void);
 
 /* A /logger/status response showed the buffer telemetry of the snapshot read
@@ -131,4 +131,4 @@ void EthAppPortNet_Process(void);
 
 /* Runs queued requests. Called by the task that owns the application side
  * (Core0Task0, after EthAbs_Poll()). */
-void EthAppPort_Process(void);
+void EthAppPortApp_Process(void);

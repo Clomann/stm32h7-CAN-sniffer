@@ -145,12 +145,12 @@ _Static_assert(sizeof(NetMsgFwVerifyType) <= CHANNEL_PAYLOAD_MAX, "size");
 _Static_assert(sizeof(NetMsgReplyType) == CHANNEL_PAYLOAD_MAX, "size");
 
 /* Network side -> application side. Only the network side sends, only the
- * application side (EthAppPort_Process) receives. */
+ * application side (EthAppPortApp_Process) receives. */
 extern ChannelType NetMsg_NetToApp;
 
 /* Application side -> network side: the replies to requests. Only the
- * application side sends (EthAppPort_Process), only the network side receives
- * (EthAppPortNet_Process). */
+ * application side sends (EthAppPortApp_Process), only the network side
+ * receives (EthAppPortNet_Process). */
 extern ChannelType NetMsg_AppToNet;
 
 void NetMsg_Init(void);

@@ -1,9 +1,9 @@
 /* Network side of EthAppPort.h: the port functions that are messages. Each
  * one encodes its arguments into a NetMsg and sends it to the application
- * side, which handles it in EthAppPort_Process(). The other port functions
- * are direct calls in app/cores/cm7/Src/EthAppPort.c, except the snapshot, which
- * is read here. Replies are drained here and handed to NetRequest.c; this file
- * only moves frames. */
+ * side, which handles it in EthAppPortApp_Process(). The other port functions
+ * are direct calls in app/cores/cm7/Src/EthAppPortApp.c, except the snapshot,
+ * which is read here. Replies are drained here and handed to NetRequest.c;
+ * this file only moves frames. */
 
 #include "EthAppPort.h"
 

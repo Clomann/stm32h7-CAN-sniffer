@@ -1,9 +1,9 @@
 # Host harness for the Ethernet/lwIP/HTTP stack.
 #
 # Production code from app/services/http, lwIP and the LAN8742 PHY driver is
-# compiled unchanged, including EthAppPort.c, the application side of the
+# compiled unchanged, including EthAppPortApp.c, the application side of the
 # web code's port. Only the ETH MAC (HAL_ETH_*), the tick, and the application
-# and CAN driver functions EthAppPort.c calls are replaced by test code.
+# and CAN driver functions EthAppPortApp.c calls are replaced by test code.
 
 set(STM32H7_DIR ${REPO_ROOT}/libs/STM32_HAL/STM32H7)
 set(LWIP_DIR    ${STM32H7_DIR}/Middlewares/Third_Party/LwIP)
@@ -76,7 +76,7 @@ add_library(eth STATIC
     ${HTTP_DIR}/src/NetRequest.c
     ${HTTP_DIR}/src/EthAppPortNet.c
     ${HTTP_DIR}/src/tcp_echoserver.c
-    ${REPO_ROOT}/app/cores/cm7/Src/EthAppPort.c
+    ${REPO_ROOT}/app/cores/cm7/Src/EthAppPortApp.c
     ${REPO_ROOT}/app/services/config/SettingsHandler.c
     ${REPO_ROOT}/libs/coreJSON/source/core_json.c
 

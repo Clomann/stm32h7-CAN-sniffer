@@ -1,5 +1,5 @@
 /*
- * Spy/canned state of the application functions EthAppPort.c forwards the
+ * Spy/canned state of the application functions EthAppPortApp.c forwards the
  * web code's calls to. Implemented in app_stubs.c; reset per test.
  */
 #ifndef TEST_APP_HOOKS_H

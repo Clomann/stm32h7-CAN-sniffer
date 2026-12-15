@@ -671,7 +671,7 @@ static void bring_up_for_tcp(void)
     };
     (void)SettingsHandler_Init(&AppSettings);
     /* First snapshot, as Core0Task0 publishes it before its loop. */
-    EthAppPort_Process();
+    EthAppPortApp_Process();
 
     bring_up_with_static_ip();
     peer_announce();

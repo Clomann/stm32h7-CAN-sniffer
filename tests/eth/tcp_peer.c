@@ -252,7 +252,7 @@ void tcp_peer_run(uint32_t ms)
         }
         if (!AppPaused)
         {
-            EthAppPort_Process();
+            EthAppPortApp_Process();
         }
         serve_tx();
     }
