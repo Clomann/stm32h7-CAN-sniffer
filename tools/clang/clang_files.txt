@@ -15,7 +15,7 @@ app/cores/cm7/Src/CanSendTask.c
 app/cores/cm7/Src/CanSendTask.h
 app/cores/cm7/Src/Core0Task0.c
 app/cores/cm7/Src/Core0Task1.c
-app/cores/cm7/Src/EthAppPort.c
+app/cores/cm7/Src/EthAppPortApp.c
 app/cores/cm7/Src/SdBridgeTask.c
 app/cores/cm7/Src/SdBridgeTask.h
 app/cores/cm7/Src/SpiTask.c

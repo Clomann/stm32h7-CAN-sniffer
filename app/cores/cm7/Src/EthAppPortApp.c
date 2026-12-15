@@ -1,5 +1,5 @@
 /* Application side of EthAppPort.h. Messages from the network side
- * (EthAppPortNet.c) are handled in EthAppPort_Process(), which answers the
+ * (EthAppPortNet.c) are handled in EthAppPortApp_Process(), which answers the
  * requests and publishes the snapshot; the other functions forward directly
  * to the application. */
 
@@ -54,7 +54,7 @@ _Static_assert(sizeof(LBA_t) <= sizeof(uint32_t), "sector count does not fit");
 
 static FatFsDeviceType LogReadFileDevice;
 
-/* The log read queued by the web side, run by EthAppPort_Process(). */
+/* The log read queued by the web side, run by EthAppPortApp_Process(). */
 static struct
 {
     bool log_read;
@@ -66,7 +66,7 @@ static struct
  * only sends a request with a free reply credit. Read with the debugger. */
 static uint32_t RepliesDropped;
 
-/* An accepted apply: the reboot is requested one EthAppPort_Process() after
+/* An accepted apply: the reboot is requested one EthAppPortApp_Process() after
  * the reply, so the web side has sent the response by then. */
 static bool ApplyPending;
 
@@ -747,7 +747,7 @@ static void EthAppPort_HandlePrepare(const ChannelFrameType *frame)
 }
 
 /* Accepts the reboot into a verified image unless a job blocks it. The reboot
- * itself waits for the next EthAppPort_Process() (ApplyPending). */
+ * itself waits for the next EthAppPortApp_Process() (ApplyPending). */
 static void EthAppPort_HandleApply(const ChannelFrameType *frame)
 {
     NetMsgFwApplyType msg;
@@ -897,7 +897,7 @@ static void EthAppPort_HandleFrame(const ChannelFrameType *frame)
     }
 }
 
-void EthAppPort_Process(void)
+void EthAppPortApp_Process(void)
 {
     ChannelFrameType frame;
 

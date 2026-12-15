@@ -1,5 +1,5 @@
 /*
- * Link-time replacements for the application functions that EthAppPort.c
+ * Link-time replacements for the application functions that EthAppPortApp.c
  * (linked into the test) calls: WebInterface hooks, CanLogManager, CanAbs and
  * FDCAN message port telemetry, the IAP ingest pipeline, FatFS log access, the
  * SD card adapter, the ErrorRecorder and the RuntimeChecks diagnostics. Calls are

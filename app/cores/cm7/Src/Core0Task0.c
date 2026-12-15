@@ -577,7 +577,7 @@ static void Core0Task0Main(void *parameters)
     }
 
     /* First snapshot, before the first EthAbs_Poll() can serve a page. */
-    EthAppPort_Process();
+    EthAppPortApp_Process();
 
     /* Release CanSendTask */
     CanSendTask_Notify();
@@ -590,7 +590,7 @@ static void Core0Task0Main(void *parameters)
 
         EthAbs_Poll();
         EthAppPortNet_Process();
-        EthAppPort_Process();
+        EthAppPortApp_Process();
         if (AppCtrlData.canTracerActionPending)
         {
             if (AppCtrlData.canTracerActionDelayPolls > 0U)
