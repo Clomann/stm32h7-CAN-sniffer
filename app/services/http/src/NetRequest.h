@@ -8,8 +8,8 @@
  * and, for a connection, resumes httpd. The owner only builds the payload and
  * reacts to the reply in its done(). No cancel and no own timeout: when the
  * connection closes, the request is forgotten, and a reply that comes later
- * is dropped by its id. A request without a connection is free again right
- * after its done(); its owner may forget a waiting one itself.
+ * is dropped by its id. A request without a connection is free again when its
+ * done() runs; its owner may forget a waiting one itself.
  *
  * One request per kind at a time; the requests live in a pool here, one per
  * kind. Replies cannot be lost: a request is only sent with a free reply
@@ -30,7 +30,8 @@ typedef uint8_t NetRequestStateType;
 #define NET_REQUEST_WAITING ((NetRequestStateType)1U) /* bound, to be sent */
 #define NET_REQUEST_SENT    ((NetRequestStateType)2U) /* waits for its reply */
 #define NET_REQUEST_DONE    ((NetRequestStateType)3U) /* answered, until close */
-/* A request without a connection skips DONE: back to IDLE after done(). */
+/* A request without a connection skips DONE: back to IDLE before its done(),
+ * which may send the next one on the same entry. */
 
 /* What NetRequest_Send() did. */
 typedef uint8_t NetRequestStatusType;
