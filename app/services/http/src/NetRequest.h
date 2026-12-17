@@ -14,6 +14,7 @@
  * One request per kind at a time; the requests live in a pool here, one per
  * kind. Replies cannot be lost: a request is only sent with a free reply
  * credit, so the application always finds room in NetMsg_AppToNet.
+ * Requests leave in the order they were sent: none overtakes one that waits.
  *
  * Network side only (the task that runs httpd). */
 
@@ -69,6 +70,7 @@ struct NetRequest
     uint16_t req_type; /* NET_REQ_* */
     NetRequestStateType state;
     uint32_t req_id; /* 0 = none */
+    uint32_t order; /* when it was bound: waiting requests leave oldest first */
     NetRequestDoneFn done;
     struct fs_file *file; /* the owning connection; NULL: a state model */
     void (*resume)(void *arg); /* httpd's wait callback, NULL if none */
@@ -112,7 +114,7 @@ FsCustomReasonType NetRequest_BlockedReason(uint8_t blocked_by);
  * if its owner is gone. */
 void NetRequest_OnReply(uint16_t req_type, const NetMsgReplyType *reply);
 
-/* Sends waiting requests once there is a credit and room. */
+/* Sends waiting requests, oldest first, while there is a credit and room. */
 void NetRequest_Process(void);
 
 /* --- fs_custom.c (httpd's custom file hooks) ----------------------------- */
