@@ -58,22 +58,28 @@ NetRequestType *NetRequest_Get(uint16_t req_type)
 }
 
 /* The reply is in req->reply: render it, then let httpd continue. A request
- * without a connection is free again once its owner has seen the reply. */
+ * without a connection is free again before its owner sees the reply, so
+ * done() may send the next one on the same entry; req->reply stays as it is
+ * until then. */
 static void NetRequest_Complete(NetRequestType *req)
 {
     NetRequestDoneFn done = req->done;
     void (*resume)(void *arg);
 
+    if (NULL == req->file)
+    {
+        NetRequest_Forget(req);
+        if (NULL != done)
+        {
+            done(req);
+        }
+        return;
+    }
+
     req->state = NET_REQUEST_DONE;
     if (NULL != done)
     {
         done(req);
-    }
-
-    if (NULL == req->file)
-    {
-        NetRequest_Forget(req);
-        return;
     }
 
     resume = req->resume;
