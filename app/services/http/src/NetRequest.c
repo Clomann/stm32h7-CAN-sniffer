@@ -2,6 +2,7 @@
 
 #include "lwip/apps/fs.h"
 
+#include <stdbool.h>
 #include <stddef.h>
 #include <string.h>
 
@@ -29,6 +30,7 @@ static struct
     NetRequestType requests[NET_REQUEST_KIND_COUNT];
     uint32_t in_flight; /* sent and not yet answered: the credits used */
     uint32_t last_id;
+    uint32_t last_order;
     uint32_t replies_dropped; /* owner gone; read with the debugger */
 } NetRequests RAM_DTC_SECTION;
 
@@ -94,14 +96,14 @@ static uint32_t NetRequest_NextId(void)
 }
 
 /* Sends a waiting request if there is a credit and room in the Channel. */
-static void NetRequest_TrySend(NetRequestType *req)
+static bool NetRequest_TrySend(NetRequestType *req)
 {
     EthAppPortStatusType status;
     uint32_t id;
 
     if (NetRequests.in_flight >= NET_REQUEST_CREDITS)
     {
-        return;
+        return false;
     }
 
     id = NetRequest_NextId();
@@ -110,12 +112,45 @@ static void NetRequest_TrySend(NetRequestType *req)
         EthAppPort_SendRequest(req->req_type, req->payload, req->payload_len);
     if (ETH_APP_PORT_OK != status)
     {
-        return;
+        return false;
     }
 
     req->req_id = id;
     req->state  = NET_REQUEST_SENT;
     NetRequests.in_flight++;
+    return true;
+}
+
+/* The waiting request bound first; NULL if none waits. */
+static NetRequestType *NetRequest_OldestWaiting(void)
+{
+    NetRequestType *oldest = NULL;
+
+    for (uint32_t i = 0U; i < NET_REQUEST_KIND_COUNT; i++)
+    {
+        NetRequestType *req = &NetRequests.requests[i];
+        int32_t age;
+
+        if (NET_REQUEST_WAITING != req->state)
+        {
+            continue;
+        }
+
+        if (NULL == oldest)
+        {
+            oldest = req;
+            continue;
+        }
+
+        /* Wraps like a sequence number. */
+        age = (int32_t)(req->order - oldest->order);
+        if (age < 0)
+        {
+            oldest = req;
+        }
+    }
+
+    return oldest;
 }
 
 NetRequestStatusType NetRequest_Send(
@@ -164,8 +199,12 @@ NetRequestStatusType NetRequest_Send(
 
     memcpy(req->payload, payload, len);
     req->payload_len = len;
-    req->state       = NET_REQUEST_WAITING;
-    NetRequest_TrySend(req);
+    NetRequests.last_order++;
+    req->order = NetRequests.last_order;
+    req->state = NET_REQUEST_WAITING;
+
+    /* Requests leave in order: this one only once those before it are sent. */
+    NetRequest_Process();
 
     return (NET_REQUEST_SENT == req->state) ? NET_REQUEST_E_SENT
                                             : NET_REQUEST_E_WAITING;
@@ -233,14 +272,16 @@ void NetRequest_OnReply(uint16_t req_type, const NetMsgReplyType *reply)
 
 void NetRequest_Process(void)
 {
-    for (uint32_t i = 0U; i < NET_REQUEST_KIND_COUNT; i++)
-    {
-        NetRequestType *req = &NetRequests.requests[i];
+    NetRequestType *req = NetRequest_OldestWaiting();
 
-        if (NET_REQUEST_WAITING == req->state)
+    while (NULL != req)
+    {
+        if (!NetRequest_TrySend(req))
         {
-            NetRequest_TrySend(req);
+            return; /* the later ones wait behind it */
         }
+
+        req = NetRequest_OldestWaiting();
     }
 }
 

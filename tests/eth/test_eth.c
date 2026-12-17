@@ -169,6 +169,7 @@ void test_iap_apply_is_refused_while_an_upload_writes_the_slot(void);
 void test_iap_prepare_waits_for_a_late_reply_and_others_are_served(void);
 void test_log_download_closed_by_the_client_cancels_the_pending_read(void);
 void test_iap_prepare_on_a_full_channel_is_sent_once_there_is_room(void);
+void test_requests_waiting_for_room_leave_in_the_order_they_were_sent(void);
 void test_iap_prepare_while_one_is_in_flight_answers_503_busy(void);
 void test_iap_prepare_reply_of_a_closed_request_does_not_complete_the_next(void
 );
@@ -316,6 +317,9 @@ int main(void)
     RUN_ISOLATED(test_log_download_closed_by_the_client_cancels_the_pending_read
     );
     RUN_ISOLATED(test_iap_prepare_on_a_full_channel_is_sent_once_there_is_room);
+    RUN_ISOLATED(
+        test_requests_waiting_for_room_leave_in_the_order_they_were_sent
+    );
     RUN_ISOLATED(test_iap_prepare_while_one_is_in_flight_answers_503_busy);
     RUN_ISOLATED(
         test_iap_prepare_reply_of_a_closed_request_does_not_complete_the_next
@@ -1516,6 +1520,27 @@ static void fill_log_file(uint8_t *data, size_t len)
     }
 }
 
+/* Sends a GET and lets the device take it; the answer is left to the test. */
+static void http_get_start(TcpPeerType *conn, uint16_t port, const char *path)
+{
+    char req[96];
+    int len = snprintf(
+        req,
+        sizeof(req),
+        "GET %s HTTP/1.1\r\nHost: can-sniffer.local\r\n\r\n",
+        path
+    );
+    bool connected;
+    bool sent;
+
+    TEST_ASSERT_TRUE((len > 0) && ((size_t)len < sizeof(req)));
+    connected = tcp_peer_connect(conn, port);
+    TEST_ASSERT_TRUE(connected);
+    sent = tcp_peer_send(conn, req, (size_t)len);
+    TEST_ASSERT_TRUE(sent);
+    tcp_peer_run(100U);
+}
+
 void test_log_download_streams_the_file_byte_for_byte(void)
 {
     static TcpPeerType conn;
@@ -1968,6 +1993,40 @@ void test_iap_prepare_on_a_full_channel_is_sent_once_there_is_room(void)
         test_app_hooks.request_formatting_calls
     );
     TEST_ASSERT_EQUAL_UINT32(1U, test_app_hooks.prepare_fw_upload_calls);
+}
+
+/* Requests leave in the order they were sent: a start sent once there is room
+ * again, before the waiting prepare has gone out, does not overtake it, or
+ * the prepare would find the logger starting. */
+void test_requests_waiting_for_room_leave_in_the_order_they_were_sent(void)
+{
+    static TcpPeerType prepare;
+    static TcpPeerType start;
+    bool fin;
+    const char *text;
+
+    test_app_hooks.tracer_running = 0U;
+
+    bring_up_for_tcp();
+    tcp_peer_pause_app(true);
+    fill_channel_with_formats(50520U);
+    prepare_start(&prepare, 50530U);
+
+    /* The application makes room; the prepare still waits, since the web
+     * side sends waiting requests in EthAppPortNet_Process(). */
+    tcp_peer_pause_net(true);
+    tcp_peer_pause_app(false);
+    tcp_peer_run(100U);
+    http_get_start(&start, 50531U, "/cancontrol.cgi?action=Start");
+
+    tcp_peer_pause_net(false);
+    prepare_finish(&prepare, PREPARE_SLOT_ERASED);
+    fin = tcp_peer_wait_fin(&start);
+    TEST_ASSERT_TRUE(fin);
+    TEST_ASSERT_EQUAL_UINT(303U, http_status(&start));
+    text = response_text(&start);
+    TEST_ASSERT_NOT_NULL(strstr(text, "\r\nLocation: /can.shtml\r\n"));
+    TEST_ASSERT_EQUAL_UINT32(1U, test_app_hooks.get_action_calls);
 }
 
 void test_iap_prepare_while_one_is_in_flight_answers_503_busy(void)
