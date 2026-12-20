@@ -139,7 +139,7 @@ CanLogResult appCanLogIsAnyFrameLost(bool *lost)
 
 CanLogResult appCanLogHasPreallocError(bool *error)
 {
-    *error = false;
+    *error = (0U != test_app_hooks.prealloc_error);
     return CAN_LOG_OK;
 }
 
@@ -368,7 +368,8 @@ FRESULT FatFS_SD_OpenFileForRead(FatFsDeviceType *dev, const char *name)
         return FR_NO_FILE;
     }
 
-    test_app_hooks.log_file_pos = 0U;
+    test_app_hooks.log_file_pos     = 0U;
+    test_app_hooks.log_file_is_open = 1U;
     return FR_OK;
 }
 
@@ -387,6 +388,7 @@ FRESULT FatFS_SD_ReadFile(FatFsDeviceType *dev, char *data, uint32_t len)
     test_app_hooks.log_file_read_calls++;
 
     if ((NULL == test_app_hooks.log_file_data)
+        || (0U == test_app_hooks.log_file_is_open)
         || (end > test_app_hooks.log_file_len)
         || (end > test_app_hooks.log_file_fail_at))
     {
@@ -406,6 +408,7 @@ FRESULT FatFS_SD_CloseFile(FatFsDeviceType *dev)
 {
     (void)dev;
     test_app_hooks.log_file_close_calls++;
+    test_app_hooks.log_file_is_open = 0U;
     return FR_OK;
 }
 

@@ -93,6 +93,10 @@ _Static_assert(
     "undefined job"
 );
 
+/* Log read and close: no job blocks them. */
+#define NET_MSG_BLOCKED_LOG_READ  0U
+#define NET_MSG_BLOCKED_LOG_CLOSE 0U
+
 /* One row per net -> app type, positional, in NetMsgType order: a missing row
  * changes the length and fails the assert below. */
 static const uint8_t NetMsgBlockedBy[] = {
@@ -106,6 +110,8 @@ static const uint8_t NetMsgBlockedBy[] = {
     /* NET_REQ_FW_APPLY               */ NET_MSG_BLOCKED_FW_APPLY,
     /* NET_REQ_FW_VERIFY_RESET        */ NET_MSG_BLOCKED_FW_VERIFY_RESET,
     /* NET_REQ_FW_VERIFY              */ NET_MSG_BLOCKED_FW_VERIFY,
+    /* NET_REQ_LOG_READ               */ NET_MSG_BLOCKED_LOG_READ,
+    /* NET_REQ_LOG_CLOSE              */ NET_MSG_BLOCKED_LOG_CLOSE,
 };
 
 _Static_assert(

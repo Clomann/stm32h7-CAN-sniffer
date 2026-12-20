@@ -28,8 +28,10 @@ typedef uint16_t NetMsgType;
 #define NET_REQ_FW_APPLY        ((NetMsgType)7U)
 #define NET_REQ_FW_VERIFY_RESET ((NetMsgType)8U)
 #define NET_REQ_FW_VERIFY       ((NetMsgType)9U)
+#define NET_REQ_LOG_READ        ((NetMsgType)10U)
+#define NET_REQ_LOG_CLOSE       ((NetMsgType)11U)
 /* One past the last net -> app type: the length of the blocking table. */
-#define NET_MSG_TYPE_COUNT ((NetMsgType)10U)
+#define NET_MSG_TYPE_COUNT ((NetMsgType)12U)
 
 /* Replies (app -> net) lie outside the net -> app range, so a frame on the
  * wrong Channel is obvious: reply type = NET_MSG_REPLY_BASE + request type. */
@@ -104,6 +106,33 @@ typedef struct
     uint32_t req_id;
 } NetMsgFwVerifyType;
 
+/* Reads the next len bytes of a log file into a download chunk. A download is
+ * a session: its reads come in offset order, starting at 0. A read of a new
+ * session closes the file of the previous one and opens file_index. */
+typedef struct
+{
+    uint32_t req_id;
+    uint32_t session; /* never 0 */
+    uint32_t file_index; /* CAN.LOG<file_index> */
+    uint32_t offset; /* must be where the previous read of the session ended */
+    uint32_t len; /* at most NET_CHUNK_SIZE */
+    NetChunkIdType chunk;
+} NetMsgLogReadType;
+
+/* NetMsgReplyType.data of a NET_REQ_LOG_READ reply with NET_MSG_REPLY_OK. */
+typedef struct
+{
+    uint32_t len; /* bytes read into the chunk */
+} NetMsgLogReadReplyType;
+
+/* Ends a download: closes its file, unless a newer session has already
+ * replaced it. Never refused. */
+typedef struct
+{
+    uint32_t req_id;
+    uint32_t session;
+} NetMsgLogCloseType;
+
 /* NetMsgReplyType.reason of a NET_REQ_FW_APPLY reply with
  * NET_MSG_REPLY_FAILED. */
 typedef uint8_t NetMsgFwApplyReasonType;
@@ -145,6 +174,12 @@ _Static_assert(sizeof(NetMsgFwPrepareType) <= CHANNEL_PAYLOAD_MAX, "size");
 _Static_assert(sizeof(NetMsgFwApplyType) <= CHANNEL_PAYLOAD_MAX, "size");
 _Static_assert(sizeof(NetMsgFwVerifyResetType) <= CHANNEL_PAYLOAD_MAX, "size");
 _Static_assert(sizeof(NetMsgFwVerifyType) <= CHANNEL_PAYLOAD_MAX, "size");
+_Static_assert(sizeof(NetMsgLogReadType) <= CHANNEL_PAYLOAD_MAX, "size");
+_Static_assert(sizeof(NetMsgLogCloseType) <= CHANNEL_PAYLOAD_MAX, "size");
+_Static_assert(
+    sizeof(NetMsgLogReadReplyType) <= sizeof(((NetMsgReplyType *)0)->data),
+    "size"
+);
 _Static_assert(sizeof(NetMsgReplyType) == CHANNEL_PAYLOAD_MAX, "size");
 
 /* Network side -> application side. Only the network side sends, only the

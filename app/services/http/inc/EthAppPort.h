@@ -14,10 +14,8 @@
  * through NetRequest.c): the application answers it with a reply over a second
  * Channel, which EthAppPortNet_Process() drains on the network side.
  *
- * The log read (EthAppPort_RequestLogFileRead) only queues work. The
- * application completes it later from EthAppPortApp_Process() by calling
- * EthAppPort_LogFileReadDone, which the web side implements; never from
- * inside the request. */
+ * Bulk data (the log download) travels in chunks the network side lends with a
+ * request (NetChunk.h); only the chunk id crosses the port. */
 
 #include <stddef.h>
 #include <stdint.h>
@@ -107,17 +105,8 @@ void EthAppPort_StatusWindowReported(void);
 
 /* --- SD card (FileHandler) ---------------------------------------------- */
 
-/* The card's identity and size are part of the snapshot state. */
-
-/* One log file open at a time (the CAN.LOG download). Open reports the file
- * size; it leaves the file closed on error. A read fills data with the next
- * len bytes and completes with EthAppPort_LogFileReadDone; data must stay
- * valid until then. Close
- * cancels a read that has not run yet. */
-EthAppPortStatusType EthAppPort_LogFileOpen(const char *name, uint32_t *size);
-void EthAppPort_RequestLogFileRead(char *data, uint32_t len);
-void EthAppPort_LogFileReadDone(EthAppPortStatusType status);
-void EthAppPort_LogFileClose(void);
+/* The card's identity and size are part of the snapshot state. The CAN.LOG
+ * download reads through requests (NET_REQ_LOG_READ, NET_REQ_LOG_CLOSE). */
 
 /* --- Network side -------------------------------------------------------- */
 

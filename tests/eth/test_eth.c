@@ -175,7 +175,9 @@ void test_iap_apply_is_refused_while_an_upload_writes_the_slot(void);
 
 /* 14: asynchronous completion */
 void test_iap_prepare_waits_for_a_late_reply_and_others_are_served(void);
-void test_log_download_closed_by_the_client_cancels_the_pending_read(void);
+void test_log_download_closed_by_the_client_frees_its_chunks(void);
+void test_log_download_closed_while_its_reads_wait_never_sends_them(void);
+void test_log_download_while_one_runs_answers_503_busy(void);
 void test_iap_prepare_on_a_full_channel_is_sent_once_there_is_room(void);
 void test_requests_waiting_for_room_leave_in_the_order_they_were_sent(void);
 void test_iap_prepare_while_one_is_in_flight_answers_503_busy(void);
@@ -322,8 +324,10 @@ int main(void)
     RUN_ISOLATED(test_iap_apply_is_refused_while_an_image_is_verified);
     RUN_ISOLATED(test_iap_apply_is_refused_while_an_upload_writes_the_slot);
     RUN_ISOLATED(test_iap_prepare_waits_for_a_late_reply_and_others_are_served);
-    RUN_ISOLATED(test_log_download_closed_by_the_client_cancels_the_pending_read
+    RUN_ISOLATED(test_log_download_closed_by_the_client_frees_its_chunks);
+    RUN_ISOLATED(test_log_download_closed_while_its_reads_wait_never_sends_them
     );
+    RUN_ISOLATED(test_log_download_while_one_runs_answers_503_busy);
     RUN_ISOLATED(test_iap_prepare_on_a_full_channel_is_sent_once_there_is_room);
     RUN_ISOLATED(
         test_requests_waiting_for_room_leave_in_the_order_they_were_sent
@@ -1528,6 +1532,17 @@ static void fill_log_file(uint8_t *data, size_t len)
     }
 }
 
+/* The log file on the card. Every log file is preallocated to
+ * log_file_size, so the web side takes the size from the snapshot. */
+static void install_log_file(uint8_t *data, uint32_t len)
+{
+    fill_log_file(data, len);
+    test_app_hooks.log_file_data = data;
+    test_app_hooks.log_file_len  = len;
+    test_app_hooks.log_file_size = len;
+    test_app_hooks.card_present  = 1U;
+}
+
 /* Sends a GET and lets the device take it; the answer is left to the test. */
 static void http_get_start(TcpPeerType *conn, uint16_t port, const char *path)
 {
@@ -1549,6 +1564,26 @@ static void http_get_start(TcpPeerType *conn, uint16_t port, const char *path)
     tcp_peer_run(100U);
 }
 
+/* Runs until the device has sent the whole file and closed. */
+static void log_get_finish(TcpPeerType *conn, const uint8_t *data, size_t len)
+{
+    bool fin;
+    bool closed;
+    unsigned status;
+    const char *body;
+    size_t body_len;
+
+    fin = tcp_peer_wait_fin(conn);
+    TEST_ASSERT_TRUE(fin);
+    closed = tcp_peer_close(conn);
+    TEST_ASSERT_TRUE(closed);
+    status = http_status(conn);
+    TEST_ASSERT_EQUAL_UINT(200U, status);
+    body = http_body(conn, &body_len);
+    TEST_ASSERT_EQUAL_size_t(len, body_len);
+    TEST_ASSERT_EQUAL_HEX8_ARRAY(data, body, len);
+}
+
 void test_log_download_streams_the_file_byte_for_byte(void)
 {
     static TcpPeerType conn;
@@ -1556,9 +1591,7 @@ void test_log_download_streams_the_file_byte_for_byte(void)
     const char *body;
     size_t body_len;
 
-    fill_log_file(log_file, sizeof(log_file));
-    test_app_hooks.log_file_data = log_file;
-    test_app_hooks.log_file_len  = sizeof(log_file);
+    install_log_file(log_file, sizeof(log_file));
 
     bring_up_for_tcp();
     http_get(&conn, 50300U, "/logs/CAN.LOG3");
@@ -1572,6 +1605,7 @@ void test_log_download_streams_the_file_byte_for_byte(void)
     TEST_ASSERT_EQUAL_size_t(sizeof(log_file), body_len);
     TEST_ASSERT_EQUAL_HEX8_ARRAY(log_file, body, sizeof(log_file));
 
+    tcp_peer_run(100U);
     TEST_ASSERT_EQUAL_UINT32(1U, test_app_hooks.log_file_open_calls);
     TEST_ASSERT_EQUAL_STRING(
         "/logs/CAN.LOG3",
@@ -1579,20 +1613,41 @@ void test_log_download_streams_the_file_byte_for_byte(void)
     );
     TEST_ASSERT_TRUE(test_app_hooks.log_file_read_calls > 1U);
     TEST_ASSERT_EQUAL_UINT32(1U, test_app_hooks.log_file_close_calls);
+    TEST_ASSERT_EQUAL_UINT32(
+        NET_CHUNK_DOWNLOAD_COUNT,
+        NetChunk_FreeCount(NET_CHUNK_POOL_DOWNLOAD)
+    );
 }
 
+/* The web side answers the open from the snapshot: a file beyond the
+ * configured count, a missing card or a failed preallocation is a 404, and
+ * the application is never asked. */
 void test_log_download_of_a_missing_file_returns_404(void)
 {
-    static TcpPeerType conn;
+    static TcpPeerType beyond;
+    static TcpPeerType no_card;
+    static TcpPeerType no_prealloc;
+    static uint8_t log_file[LOG_FILE_LEN];
+
+    install_log_file(log_file, sizeof(log_file));
 
     bring_up_for_tcp();
-    http_get(&conn, 50301U, "/logs/CAN.LOG9");
+    http_get(&beyond, 50301U, "/logs/CAN.LOG64");
+    TEST_ASSERT_EQUAL_UINT(404U, http_status(&beyond));
 
-    TEST_ASSERT_EQUAL_UINT(404U, http_status(&conn));
-    TEST_ASSERT_EQUAL_UINT32(1U, test_app_hooks.log_file_open_calls);
+    test_app_hooks.card_present = 0U;
+    tcp_peer_run(100U);
+    http_get(&no_card, 50302U, "/logs/CAN.LOG3");
+    TEST_ASSERT_EQUAL_UINT(404U, http_status(&no_card));
+
+    test_app_hooks.card_present   = 1U;
+    test_app_hooks.prealloc_error = 1U;
+    tcp_peer_run(100U);
+    http_get(&no_prealloc, 50303U, "/logs/CAN.LOG3");
+    TEST_ASSERT_EQUAL_UINT(404U, http_status(&no_prealloc));
+
+    TEST_ASSERT_EQUAL_UINT32(0U, test_app_hooks.log_file_open_calls);
     TEST_ASSERT_EQUAL_UINT32(0U, test_app_hooks.log_file_read_calls);
-    /* Nothing was opened, so nothing is closed. */
-    TEST_ASSERT_EQUAL_UINT32(0U, test_app_hooks.log_file_close_calls);
 }
 
 /* A failing SD read ends the response: the client gets the bytes read so far,
@@ -1605,9 +1660,7 @@ void test_log_download_read_error_ends_the_response_early(void)
     const char *body;
     size_t body_len;
 
-    fill_log_file(log_file, sizeof(log_file));
-    test_app_hooks.log_file_data    = log_file;
-    test_app_hooks.log_file_len     = sizeof(log_file);
+    install_log_file(log_file, sizeof(log_file));
     test_app_hooks.log_file_fail_at = sizeof(log_file) / 2U;
 
     bring_up_for_tcp();
@@ -1617,7 +1670,13 @@ void test_log_download_read_error_ends_the_response_early(void)
     body = http_body(&conn, &body_len);
     TEST_ASSERT_TRUE(body_len <= test_app_hooks.log_file_fail_at);
     TEST_ASSERT_EQUAL_HEX8_ARRAY(log_file, body, body_len);
+
+    tcp_peer_run(100U);
     TEST_ASSERT_EQUAL_UINT32(1U, test_app_hooks.log_file_close_calls);
+    TEST_ASSERT_EQUAL_UINT32(
+        NET_CHUNK_DOWNLOAD_COUNT,
+        NetChunk_FreeCount(NET_CHUNK_POOL_DOWNLOAD)
+    );
 }
 
 void test_logs_meta_and_config_render_values_from_the_app(void)
@@ -1874,34 +1933,92 @@ void test_iap_prepare_waits_for_a_late_reply_and_others_are_served(void)
     );
 }
 
-/* The client gives up while a read request is still with the application:
- * closing the file cancels it, so no read runs on a closed file and the
- * late reply never reaches the freed connection. */
-void test_log_download_closed_by_the_client_cancels_the_pending_read(void)
+/* The client gives up while its reads are with the application: they still
+ * run, before the close, and their late replies bring the chunks back, so the
+ * next download has all of them. */
+void test_log_download_closed_by_the_client_frees_its_chunks(void)
 {
-    static TcpPeerType conn;
+    static TcpPeerType first;
+    static TcpPeerType second;
     static uint8_t log_file[LOG_FILE_LEN];
-    static const char req[] =
-        "GET /logs/CAN.LOG3 HTTP/1.1\r\nHost: can-sniffer.local\r\n\r\n";
+    bool closed;
 
-    fill_log_file(log_file, sizeof(log_file));
-    test_app_hooks.log_file_data = log_file;
-    test_app_hooks.log_file_len  = sizeof(log_file);
+    install_log_file(log_file, sizeof(log_file));
 
     bring_up_for_tcp();
     tcp_peer_pause_app(true);
-    TEST_ASSERT_TRUE(tcp_peer_connect(&conn, 50410U));
-    TEST_ASSERT_TRUE(tcp_peer_send(&conn, req, sizeof(req) - 1U));
+    http_get_start(&first, 50410U, "/logs/CAN.LOG3");
+    closed = tcp_peer_close(&first);
+    TEST_ASSERT_TRUE(closed);
     tcp_peer_run(100U);
-    TEST_ASSERT_EQUAL_UINT32(1U, test_app_hooks.log_file_open_calls);
-    TEST_ASSERT_EQUAL_UINT32(0U, test_app_hooks.log_file_read_calls);
+    TEST_ASSERT_EQUAL_UINT32(0U, NetChunk_FreeCount(NET_CHUNK_POOL_DOWNLOAD));
 
-    TEST_ASSERT_TRUE(tcp_peer_close(&conn));
     tcp_peer_pause_app(false);
     tcp_peer_run(100U);
-
-    TEST_ASSERT_EQUAL_UINT32(0U, test_app_hooks.log_file_read_calls);
+    TEST_ASSERT_EQUAL_UINT32(
+        NET_CHUNK_DOWNLOAD_COUNT,
+        test_app_hooks.log_file_read_calls
+    );
     TEST_ASSERT_EQUAL_UINT32(1U, test_app_hooks.log_file_close_calls);
+    TEST_ASSERT_EQUAL_UINT32(
+        NET_CHUNK_DOWNLOAD_COUNT,
+        NetChunk_FreeCount(NET_CHUNK_POOL_DOWNLOAD)
+    );
+
+    http_get_start(&second, 50411U, "/logs/CAN.LOG4");
+    log_get_finish(&second, log_file, sizeof(log_file));
+}
+
+static void fill_channel_with_formats(uint16_t first_port);
+
+/* Reads that wait for room in the Channel are taken back when the client
+ * gives up: never sent, their chunks free at once. */
+void test_log_download_closed_while_its_reads_wait_never_sends_them(void)
+{
+    static TcpPeerType conn;
+    static uint8_t log_file[LOG_FILE_LEN];
+    bool closed;
+
+    install_log_file(log_file, sizeof(log_file));
+
+    bring_up_for_tcp();
+    tcp_peer_pause_app(true);
+    fill_channel_with_formats(50420U);
+    http_get_start(&conn, 50430U, "/logs/CAN.LOG3");
+    TEST_ASSERT_EQUAL_UINT32(0U, NetChunk_FreeCount(NET_CHUNK_POOL_DOWNLOAD));
+
+    closed = tcp_peer_close(&conn);
+    TEST_ASSERT_TRUE(closed);
+    tcp_peer_run(100U);
+    TEST_ASSERT_EQUAL_UINT32(
+        NET_CHUNK_DOWNLOAD_COUNT,
+        NetChunk_FreeCount(NET_CHUNK_POOL_DOWNLOAD)
+    );
+
+    tcp_peer_pause_app(false);
+    tcp_peer_run(100U);
+    TEST_ASSERT_EQUAL_UINT32(0U, test_app_hooks.log_file_open_calls);
+    TEST_ASSERT_EQUAL_UINT32(0U, test_app_hooks.log_file_read_calls);
+}
+
+/* One download at a time: a second one answers 503 busy and the first
+ * goes on. */
+void test_log_download_while_one_runs_answers_503_busy(void)
+{
+    static TcpPeerType first;
+    static TcpPeerType second;
+    static uint8_t log_file[LOG_FILE_LEN];
+
+    install_log_file(log_file, sizeof(log_file));
+
+    bring_up_for_tcp();
+    tcp_peer_pause_app(true);
+    http_get_start(&first, 50460U, "/logs/CAN.LOG3");
+    http_get(&second, 50461U, "/logs/CAN.LOG4");
+    TEST_ASSERT_EQUAL_UINT(503U, http_status(&second));
+
+    tcp_peer_pause_app(false);
+    log_get_finish(&first, log_file, sizeof(log_file));
 }
 
 /* Requests with replies: /iap/prepare is sent as NET_REQ_FW_PREPARE and its
