@@ -21,6 +21,7 @@
 #include "EthAbs.h"
 #include "EthAppPort.h"
 #include "NetMsg.h"
+#include "NetRequest.h"
 #include "SettingsHandler.h"
 #include "core_json.h"
 #include "fdcan.h"
@@ -94,8 +95,15 @@ void setUp(void)
     test_eth_tick_free_running(false);
 }
 
+/* Every test also checks the chunk contract (NetChunk.h): no call broke it,
+ * and every reply brought back the chunk its request lent. */
 void tearDown(void)
 {
+    uint32_t violations  = NetChunk_Violations();
+    uint32_t wrong_chunk = NetRequest_WrongChunkReplies();
+
+    TEST_ASSERT_EQUAL_UINT32(0U, violations);
+    TEST_ASSERT_EQUAL_UINT32(0U, wrong_chunk);
 }
 
 /* ===== tests ===== */

@@ -32,6 +32,7 @@ static struct
     uint32_t last_id;
     uint32_t last_order;
     uint32_t replies_dropped; /* owner gone; read with the debugger */
+    uint32_t replies_wrong_chunk; /* the reply names another chunk: a bug */
 } NetRequests RAM_DTC_SECTION;
 
 void NetRequest_Init(void)
@@ -41,6 +42,7 @@ void NetRequest_Init(void)
     for (uint32_t i = 0U; i < NET_REQUEST_KIND_COUNT; i++)
     {
         NetRequests.requests[i].req_type = NetRequestTypes[i];
+        NetRequests.requests[i].chunk    = NET_CHUNK_NONE;
     }
 }
 
@@ -159,12 +161,13 @@ static NetRequestType *NetRequest_OldestWaiting(void)
     return oldest;
 }
 
-NetRequestStatusType NetRequest_Send(
+static NetRequestStatusType NetRequest_Bind(
     NetRequestType *req,
     struct fs_file *file,
     NetRequestDoneFn done,
     const void *payload,
-    uint16_t len
+    uint16_t len,
+    NetChunkIdType chunk
 )
 {
     const NetMsgSnapshotType *snapshot;
@@ -181,12 +184,6 @@ NetRequestStatusType NetRequest_Send(
         return NET_REQUEST_E_PARAM;
     }
 
-    req->file       = file;
-    req->done       = done;
-    req->resume     = NULL;
-    req->resume_arg = NULL;
-    req->response   = NULL;
-
     /* A hint: the application checks again when the request arrives. */
     snapshot = EthAppPort_GetSnapshot();
     if (NULL != snapshot)
@@ -194,17 +191,37 @@ NetRequestStatusType NetRequest_Send(
         state = &snapshot->state;
     }
     blocked = NetMsg_BlockingJobs(req->req_type, state);
+
+    /* Only a request that goes out takes the chunk along. */
+    if (0U == blocked)
+    {
+        bool lent = NetChunk_Lend(chunk);
+
+        if (!lent)
+        {
+            return NET_REQUEST_E_PARAM;
+        }
+    }
+
+    req->file       = file;
+    req->done       = done;
+    req->resume     = NULL;
+    req->resume_arg = NULL;
+    req->response   = NULL;
+
     if (0U != blocked)
     {
         memset(&req->reply, 0, sizeof(req->reply));
         req->reply.status     = NET_MSG_REPLY_BLOCKED;
         req->reply.blocked_by = blocked;
+        req->reply.chunk      = chunk; /* never lent */
         NetRequest_Complete(req);
         return NET_REQUEST_E_BLOCKED;
     }
 
     memcpy(req->payload, payload, len);
     req->payload_len = len;
+    req->chunk       = chunk;
     NetRequests.last_order++;
     req->order = NetRequests.last_order;
     req->state = NET_REQUEST_WAITING;
@@ -214,6 +231,28 @@ NetRequestStatusType NetRequest_Send(
 
     return (NET_REQUEST_SENT == req->state) ? NET_REQUEST_E_SENT
                                             : NET_REQUEST_E_WAITING;
+}
+
+NetRequestStatusType NetRequest_Send(
+    NetRequestType *req,
+    struct fs_file *file,
+    NetRequestDoneFn done,
+    const void *payload,
+    uint16_t len
+)
+{
+    return NetRequest_Bind(req, file, done, payload, len, NET_CHUNK_NONE);
+}
+
+NetRequestStatusType NetRequest_SendChunk(
+    NetRequestType *req,
+    NetRequestDoneFn done,
+    const void *payload,
+    uint16_t len,
+    NetChunkIdType chunk
+)
+{
+    return NetRequest_Bind(req, NULL, done, payload, len, chunk);
 }
 
 void NetRequest_Respond(NetRequestType *req, const char *data, int len)
@@ -254,6 +293,8 @@ FsCustomReasonType NetRequest_BlockedReason(uint8_t blocked_by)
 
 void NetRequest_OnReply(uint16_t req_type, const NetMsgReplyType *reply)
 {
+    bool back;
+
     /* Every reply returns its credit, also one whose owner is gone. */
     if (NetRequests.in_flight > 0U)
     {
@@ -267,13 +308,34 @@ void NetRequest_OnReply(uint16_t req_type, const NetMsgReplyType *reply)
         if ((NET_REQUEST_SENT == req->state) && (req_type == req->req_type)
             && (reply->req_id == req->req_id))
         {
-            req->reply = *reply;
+            if (reply->chunk != req->chunk)
+            {
+                NetRequests.replies_wrong_chunk++;
+            }
+
+            /* The chunk lent, whatever the reply names: done() gets it. */
+            back             = NetChunk_TakeBack(req->chunk);
+            req->reply       = *reply;
+            req->reply.chunk = back ? req->chunk : NET_CHUNK_NONE;
+            req->chunk       = NET_CHUNK_NONE;
             NetRequest_Complete(req);
             return;
         }
     }
 
+    /* The owner is gone: nobody else takes the chunk back. Only the reply
+     * names it now; a wrong id of a chunk that is also lent goes unnoticed. */
+    back = NetChunk_TakeBack(reply->chunk);
+    if (back)
+    {
+        NetChunk_Return(reply->chunk);
+    }
     NetRequests.replies_dropped++;
+}
+
+uint32_t NetRequest_WrongChunkReplies(void)
+{
+    return NetRequests.replies_wrong_chunk;
 }
 
 void NetRequest_Process(void)
@@ -359,6 +421,18 @@ int NetRequest_Read(
 
 void NetRequest_Forget(NetRequestType *req)
 {
+    /* Never sent: the chunk never left. A sent one's comes with the reply. */
+    if (NET_REQUEST_WAITING == req->state)
+    {
+        bool back = NetChunk_TakeBack(req->chunk);
+
+        if (back)
+        {
+            NetChunk_Return(req->chunk);
+        }
+    }
+
+    req->chunk      = NET_CHUNK_NONE;
     req->state      = NET_REQUEST_IDLE;
     req->req_id     = 0U;
     req->done       = NULL;

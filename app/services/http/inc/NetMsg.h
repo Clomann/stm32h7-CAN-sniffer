@@ -8,6 +8,7 @@
 #include <stdint.h>
 
 #include "Channel.h"
+#include "NetChunk.h"
 #include "NetMsgSnapshot.h"
 
 /* Frame types, one dense range for net -> app: events are NET_EVT_*,
@@ -126,7 +127,9 @@ typedef struct
     NetMsgReplyStatusType status;
     uint8_t blocked_by; /* job mask (NET_MSG_JOB_BIT), NET_MSG_REPLY_BLOCKED */
     uint8_t reason; /* request-specific, NET_MSG_REPLY_FAILED only */
-    uint8_t reserved;
+    /* The request's chunk, back to the network side with every reply, also a
+     * refusal; NET_CHUNK_NONE for a request without one. */
+    NetChunkIdType chunk;
     uint8_t data[56]; /* request-specific */
 } NetMsgReplyType;
 
