@@ -18,6 +18,8 @@ static const uint16_t NetRequestTypes[] = {
     NET_REQ_FW_APPLY,
     NET_REQ_FW_VERIFY_RESET,
     NET_REQ_FW_VERIFY,
+    NET_REQ_LOG_READ,
+    NET_REQ_LOG_CLOSE,
 };
 
 #define NET_REQUEST_KIND_COUNT                                                 \

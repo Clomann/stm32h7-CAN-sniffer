@@ -63,6 +63,8 @@ typedef struct
     uint32_t log_file_len;
     uint32_t log_file_fail_at; /* reads beyond this offset fail */
     uint32_t log_file_pos;
+    uint8_t log_file_is_open; /* reads fail while it is closed */
+    uint8_t prealloc_error; /* the log files are not all preallocated */
     uint32_t log_file_open_calls;
     uint32_t log_file_read_calls;
     uint32_t log_file_close_calls;

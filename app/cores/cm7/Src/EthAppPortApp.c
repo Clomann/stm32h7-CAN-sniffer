@@ -6,6 +6,7 @@
 #include "EthAppPort.h"
 
 #include <stdbool.h>
+#include <stdio.h>
 #include <string.h>
 
 #include "CanAbs.h"
@@ -54,13 +55,12 @@ _Static_assert(sizeof(LBA_t) <= sizeof(uint32_t), "sector count does not fit");
 
 static FatFsDeviceType LogReadFileDevice;
 
-/* The log read queued by the web side, run by EthAppPortApp_Process(). */
+/* The download session whose log file is open (NET_REQ_LOG_READ). */
 static struct
 {
-    bool log_read;
-    char *log_read_data;
-    uint32_t log_read_len;
-} Pending;
+    uint32_t session; /* 0: no file open */
+    uint32_t position; /* where the next read of the session starts */
+} LogRead;
 
 /* Replies that did not fit into NetMsg_AppToNet: a bug, since the web side
  * only sends a request with a free reply credit. Read with the debugger. */
@@ -553,37 +553,42 @@ static void EthAppPort_PublishSnapshot(void)
 
 /* --- SD card ------------------------------------------------------------ */
 
-EthAppPortStatusType EthAppPort_LogFileOpen(const char *name, uint32_t *size)
+/* Opens CAN.LOG<file_index> for a download session. */
+static EthAppPortStatusType
+EthAppPort_LogFileOpen(uint32_t session, uint32_t file_index)
 {
-    char path[64U] = FILEHANDLER_PARTITION_NO;
+    char path[64U];
+    int length;
 
-    strncat(path, name, sizeof(path) - strlen(path) - 1U);
+    length = snprintf(
+        path,
+        sizeof(path),
+        FILEHANDLER_PARTITION_NO "/logs/CAN.LOG%lu",
+        (unsigned long)file_index
+    );
+    if ((length < 0) || ((size_t)length >= sizeof(path)))
+    {
+        return ETH_APP_PORT_NOT_OK;
+    }
 
     if (FR_OK != FatFS_SD_OpenFileForRead(&LogReadFileDevice, path))
     {
         return ETH_APP_PORT_NOT_OK;
     }
 
-    if (FR_OK != FatFS_SD_GetFileSize(&LogReadFileDevice, size))
-    {
-        (void)FatFS_SD_CloseFile(&LogReadFileDevice);
-        return ETH_APP_PORT_NOT_OK;
-    }
-
+    LogRead.session  = session;
+    LogRead.position = 0U;
     return ETH_APP_PORT_OK;
 }
 
-void EthAppPort_RequestLogFileRead(char *data, uint32_t len)
+/* Closes the file of the current session, if one is open. */
+static void EthAppPort_LogFileClose(void)
 {
-    Pending.log_read_data = data;
-    Pending.log_read_len  = len;
-    Pending.log_read      = true;
-}
-
-void EthAppPort_LogFileClose(void)
-{
-    Pending.log_read = false;
-    (void)FatFS_SD_CloseFile(&LogReadFileDevice);
+    if (0U != LogRead.session)
+    {
+        (void)FatFS_SD_CloseFile(&LogReadFileDevice);
+        LogRead.session = 0U;
+    }
 }
 
 /* --- Application side ---------------------------------------------------- */
@@ -849,6 +854,88 @@ static void EthAppPort_HandleVerify(const ChannelFrameType *frame)
     EthAppPort_Reply(NET_REQ_FW_VERIFY, msg.req_id, NET_MSG_REPLY_OK, 0U, 0U);
 }
 
+/* Reads the next bytes of a download into its chunk. The reply returns the
+ * chunk in every case. */
+static void EthAppPort_HandleLogRead(const ChannelFrameType *frame)
+{
+    NetMsgLogReadType msg;
+    NetMsgLogReadReplyType data = {.len = 0U};
+    NetMsgReplyType reply;
+    uint8_t *chunk;
+    uint8_t blocked;
+
+    memcpy(&msg, frame->payload, sizeof(msg));
+
+    memset(&reply, 0, sizeof(reply));
+    reply.req_id = msg.req_id;
+    reply.status = NET_MSG_REPLY_FAILED;
+    reply.chunk  = msg.chunk;
+
+    blocked = EthAppPort_BlockingJobs(NET_REQ_LOG_READ);
+    if (0U != blocked)
+    {
+        reply.status     = NET_MSG_REPLY_BLOCKED;
+        reply.blocked_by = blocked;
+        EthAppPort_SendReply(NET_REQ_LOG_READ, &reply);
+        return;
+    }
+
+    chunk = NetChunk_Data(msg.chunk, NET_CHUNK_OWNER_APP);
+    if ((NULL == chunk) || (0U == msg.session) || (msg.len > NET_CHUNK_SIZE))
+    {
+        EthAppPort_SendReply(NET_REQ_LOG_READ, &reply);
+        return;
+    }
+
+    /* A new session: the previous one's file closes. */
+    if (msg.session != LogRead.session)
+    {
+        EthAppPortStatusType opened;
+
+        EthAppPort_LogFileClose();
+        opened = EthAppPort_LogFileOpen(msg.session, msg.file_index);
+        if (ETH_APP_PORT_OK != opened)
+        {
+            EthAppPort_SendReply(NET_REQ_LOG_READ, &reply);
+            return;
+        }
+    }
+
+    /* Reads of a session come in order; FileHandler has no seek. */
+    if (msg.offset != LogRead.position)
+    {
+        EthAppPort_SendReply(NET_REQ_LOG_READ, &reply);
+        return;
+    }
+
+    if (FR_OK != FatFS_SD_ReadFile(&LogReadFileDevice, (char *)chunk, msg.len))
+    {
+        EthAppPort_SendReply(NET_REQ_LOG_READ, &reply);
+        return;
+    }
+
+    LogRead.position += msg.len;
+    data.len     = msg.len;
+    reply.status = NET_MSG_REPLY_OK;
+    memcpy(reply.data, &data, sizeof(data));
+    EthAppPort_SendReply(NET_REQ_LOG_READ, &reply);
+}
+
+/* Ends a download, unless a read of a newer session has already replaced
+ * it. Never refused. */
+static void EthAppPort_HandleLogClose(const ChannelFrameType *frame)
+{
+    NetMsgLogCloseType msg;
+
+    memcpy(&msg, frame->payload, sizeof(msg));
+
+    if (msg.session == LogRead.session)
+    {
+        EthAppPort_LogFileClose();
+    }
+    EthAppPort_Reply(NET_REQ_LOG_CLOSE, msg.req_id, NET_MSG_REPLY_OK, 0U, 0U);
+}
+
 static void EthAppPort_HandleFrame(const ChannelFrameType *frame)
 {
     switch (frame->type)
@@ -898,6 +985,12 @@ static void EthAppPort_HandleFrame(const ChannelFrameType *frame)
     case NET_REQ_FW_VERIFY:
         EthAppPort_HandleVerify(frame);
         break;
+    case NET_REQ_LOG_READ:
+        EthAppPort_HandleLogRead(frame);
+        break;
+    case NET_REQ_LOG_CLOSE:
+        EthAppPort_HandleLogClose(frame);
+        break;
     default:
         break;
     }
@@ -918,23 +1011,6 @@ void EthAppPortApp_Process(void)
     while (CHANNEL_E_OK == Channel_Receive(&NetMsg_NetToApp, &frame))
     {
         EthAppPort_HandleFrame(&frame);
-    }
-
-    if (Pending.log_read)
-    {
-        EthAppPortStatusType status = ETH_APP_PORT_OK;
-
-        Pending.log_read = false;
-        if (FR_OK
-            != FatFS_SD_ReadFile(
-                &LogReadFileDevice,
-                Pending.log_read_data,
-                Pending.log_read_len
-            ))
-        {
-            status = ETH_APP_PORT_NOT_OK;
-        }
-        EthAppPort_LogFileReadDone(status);
     }
 
     EthAppPort_PublishSnapshot();
