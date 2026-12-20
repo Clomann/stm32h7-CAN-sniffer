@@ -600,6 +600,23 @@ static uint8_t EthAppPort_BlockingJobs(uint16_t type)
 }
 
 /* Every request gets exactly one reply. */
+static void EthAppPort_SendReply(uint16_t type, const NetMsgReplyType *reply)
+{
+    ChannelStatusType sent = Channel_Send(
+        &NetMsg_AppToNet,
+        CHANNEL_PRIO_NORMAL,
+        NET_MSG_REPLY_TYPE(type),
+        reply,
+        sizeof(*reply)
+    );
+
+    if (CHANNEL_E_OK != sent)
+    {
+        RepliesDropped++;
+    }
+}
+
+/* The reply of a request without a chunk. */
 static void EthAppPort_Reply(
     uint16_t type,
     uint32_t req_id,
@@ -609,25 +626,14 @@ static void EthAppPort_Reply(
 )
 {
     NetMsgReplyType reply;
-    ChannelStatusType sent;
 
     memset(&reply, 0, sizeof(reply));
     reply.req_id     = req_id;
     reply.status     = status;
     reply.blocked_by = blocked_by;
     reply.reason     = reason;
-
-    sent = Channel_Send(
-        &NetMsg_AppToNet,
-        CHANNEL_PRIO_NORMAL,
-        NET_MSG_REPLY_TYPE(type),
-        &reply,
-        sizeof(reply)
-    );
-    if (CHANNEL_E_OK != sent)
-    {
-        RepliesDropped++;
-    }
+    reply.chunk      = NET_CHUNK_NONE;
+    EthAppPort_SendReply(type, &reply);
 }
 
 /* Starts the logger unless a job blocks it; OK means accepted: the start is

@@ -118,6 +118,7 @@ void NetMsg_Init(void)
 {
     Channel_Init(&NetMsg_NetToApp);
     Channel_Init(&NetMsg_AppToNet);
+    NetChunk_Init();
     memset(&Snapshot, 0, sizeof(Snapshot));
 }
 
