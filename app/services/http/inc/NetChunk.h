@@ -25,7 +25,7 @@ typedef uint8_t NetChunkPoolType;
 
 /* httpd sends at most HTTPD_MAX_WRITE_LEN (2 * TCP_MSS) per call. */
 #define NET_CHUNK_SIZE           2920U
-#define NET_CHUNK_DOWNLOAD_COUNT 1U
+#define NET_CHUNK_DOWNLOAD_COUNT 3U
 #define NET_CHUNK_COUNT          NET_CHUNK_DOWNLOAD_COUNT
 
 _Static_assert(NET_CHUNK_COUNT < NET_CHUNK_NONE, "chunk ids are uint8_t");

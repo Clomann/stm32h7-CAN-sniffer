@@ -9,7 +9,8 @@
 #include "EthAppPort.h"
 #include "memory_sections.h"
 
-/* The request kinds, one pool entry each, positional. */
+/* The kind of each pool entry, positional: one per kind, the log read one per
+ * download chunk, so a download keeps every chunk busy. */
 static const uint16_t NetRequestTypes[] = {
     NET_REQ_LOG_START,
     NET_REQ_LOG_STOP,
@@ -19,17 +20,24 @@ static const uint16_t NetRequestTypes[] = {
     NET_REQ_FW_VERIFY_RESET,
     NET_REQ_FW_VERIFY,
     NET_REQ_LOG_READ,
+    NET_REQ_LOG_READ,
+    NET_REQ_LOG_READ,
     NET_REQ_LOG_CLOSE,
 };
 
-#define NET_REQUEST_KIND_COUNT                                                 \
+_Static_assert(
+    NET_CHUNK_DOWNLOAD_COUNT == 3U,
+    "one NET_REQ_LOG_READ entry per download chunk"
+);
+
+#define NET_REQUEST_ENTRY_COUNT                                                \
     (sizeof(NetRequestTypes) / sizeof(NetRequestTypes[0]))
 
 /* RAM_D2 is full, so the pool lives in DTCM. Not zero-initialised (NOLOAD):
  * NetRequest_Init() clears it. */
 static struct
 {
-    NetRequestType requests[NET_REQUEST_KIND_COUNT];
+    NetRequestType requests[NET_REQUEST_ENTRY_COUNT];
     uint32_t in_flight; /* sent and not yet answered: the credits used */
     uint32_t last_id;
     uint32_t last_order;
@@ -41,7 +49,7 @@ void NetRequest_Init(void)
 {
     memset(&NetRequests, 0, sizeof(NetRequests));
 
-    for (uint32_t i = 0U; i < NET_REQUEST_KIND_COUNT; i++)
+    for (uint32_t i = 0U; i < NET_REQUEST_ENTRY_COUNT; i++)
     {
         NetRequests.requests[i].req_type = NetRequestTypes[i];
         NetRequests.requests[i].chunk    = NET_CHUNK_NONE;
@@ -50,15 +58,29 @@ void NetRequest_Init(void)
 
 NetRequestType *NetRequest_Get(uint16_t req_type)
 {
-    for (uint32_t i = 0U; i < NET_REQUEST_KIND_COUNT; i++)
+    NetRequestType *first = NULL;
+
+    for (uint32_t i = 0U; i < NET_REQUEST_ENTRY_COUNT; i++)
     {
-        if (req_type == NetRequests.requests[i].req_type)
+        NetRequestType *req = &NetRequests.requests[i];
+
+        if (req_type != req->req_type)
         {
-            return &NetRequests.requests[i];
+            continue;
+        }
+
+        if (NET_REQUEST_IDLE == req->state)
+        {
+            return req;
+        }
+
+        if (NULL == first)
+        {
+            first = req;
         }
     }
 
-    return NULL;
+    return first;
 }
 
 /* The reply is in req->reply: render it, then let httpd continue. A request
@@ -136,7 +158,7 @@ static NetRequestType *NetRequest_OldestWaiting(void)
 {
     NetRequestType *oldest = NULL;
 
-    for (uint32_t i = 0U; i < NET_REQUEST_KIND_COUNT; i++)
+    for (uint32_t i = 0U; i < NET_REQUEST_ENTRY_COUNT; i++)
     {
         NetRequestType *req = &NetRequests.requests[i];
         int32_t age;
@@ -303,7 +325,7 @@ void NetRequest_OnReply(uint16_t req_type, const NetMsgReplyType *reply)
         NetRequests.in_flight--;
     }
 
-    for (uint32_t i = 0U; i < NET_REQUEST_KIND_COUNT; i++)
+    for (uint32_t i = 0U; i < NET_REQUEST_ENTRY_COUNT; i++)
     {
         NetRequestType *req = &NetRequests.requests[i];
 
@@ -362,7 +384,7 @@ NetRequestType *NetRequest_FindFile(const struct fs_file *file)
         return NULL;
     }
 
-    for (uint32_t i = 0U; i < NET_REQUEST_KIND_COUNT; i++)
+    for (uint32_t i = 0U; i < NET_REQUEST_ENTRY_COUNT; i++)
     {
         NetRequestType *req = &NetRequests.requests[i];
 
