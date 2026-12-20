@@ -175,6 +175,7 @@ void test_iap_apply_is_refused_while_an_upload_writes_the_slot(void);
 
 /* 14: asynchronous completion */
 void test_iap_prepare_waits_for_a_late_reply_and_others_are_served(void);
+void test_log_download_reads_ahead_into_every_chunk(void);
 void test_log_download_closed_by_the_client_frees_its_chunks(void);
 void test_log_download_closed_while_its_reads_wait_never_sends_them(void);
 void test_log_download_while_one_runs_answers_503_busy(void);
@@ -324,6 +325,7 @@ int main(void)
     RUN_ISOLATED(test_iap_apply_is_refused_while_an_image_is_verified);
     RUN_ISOLATED(test_iap_apply_is_refused_while_an_upload_writes_the_slot);
     RUN_ISOLATED(test_iap_prepare_waits_for_a_late_reply_and_others_are_served);
+    RUN_ISOLATED(test_log_download_reads_ahead_into_every_chunk);
     RUN_ISOLATED(test_log_download_closed_by_the_client_frees_its_chunks);
     RUN_ISOLATED(test_log_download_closed_while_its_reads_wait_never_sends_them
     );
@@ -1931,6 +1933,25 @@ void test_iap_prepare_waits_for_a_late_reply_and_others_are_served(void)
         "{\"ok\":true,\"reason\":\"slot_erased\"}",
         http_body(&prepare, &body_len)
     );
+}
+
+/* Reads run ahead of httpd, one per download chunk, so the application can
+ * fill one while httpd sends another. */
+void test_log_download_reads_ahead_into_every_chunk(void)
+{
+    static TcpPeerType conn;
+    static uint8_t log_file[LOG_FILE_LEN];
+
+    install_log_file(log_file, sizeof(log_file));
+
+    bring_up_for_tcp();
+    tcp_peer_pause_app(true);
+    http_get_start(&conn, 50400U, "/logs/CAN.LOG3");
+    TEST_ASSERT_EQUAL_UINT32(0U, NetChunk_FreeCount(NET_CHUNK_POOL_DOWNLOAD));
+    TEST_ASSERT_EQUAL_UINT32(0U, test_app_hooks.log_file_read_calls);
+
+    tcp_peer_pause_app(false);
+    log_get_finish(&conn, log_file, sizeof(log_file));
 }
 
 /* The client gives up while its reads are with the application: they still

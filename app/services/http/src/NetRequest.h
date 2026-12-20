@@ -11,9 +11,9 @@
  * is dropped by its id. A request without a connection is free again when its
  * done() runs; its owner may forget a waiting one itself.
  *
- * One request per kind at a time; the requests live in a pool here, one per
- * kind. Replies cannot be lost: a request is only sent with a free reply
- * credit, so the application always finds room in NetMsg_AppToNet.
+ * The requests live in a pool here: one per kind, the log read one per
+ * download chunk. Replies cannot be lost: a request is only sent with a free
+ * reply credit, so the application always finds room in NetMsg_AppToNet.
  * Requests leave in the order they were sent: none overtakes one that waits.
  *
  * A request may carry a chunk (NetChunk.h): it is lent with the request and
@@ -92,7 +92,9 @@ struct NetRequest
 /* Before the first request: clears the pool (DTCM, not zero-initialised). */
 void NetRequest_Init(void);
 
-/* The request of this kind (NET_REQ_*); NULL if it is not a request. */
+/* A free request of this kind (NET_REQ_*), otherwise the first one of the kind
+ * (NetRequest_Send() then answers NET_REQUEST_E_BUSY); NULL if it is not a
+ * request. */
 NetRequestType *NetRequest_Get(uint16_t req_type);
 
 /* Binds req to the connection that opened file, or to a state model (file
