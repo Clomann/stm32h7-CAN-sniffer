@@ -66,12 +66,15 @@ typedef struct
     uint32_t next_offset; /* of the next read to send */
     uint32_t copied; /* bytes handed to httpd */
     uint32_t last_session;
+    uint32_t close_session; /* a close still to send, 0 = none */
     void (*callback_fn)(void *arg); /* httpd waits for a read */
     void *callback_arg;
     LogSlotType slots[NET_CHUNK_DOWNLOAD_COUNT];
 } LogDownloadType;
 
 static LogDownloadType LogDownload;
+
+static void m_SendClose(uint32_t session);
 
 /* httpd waits in FS_READ_DELAYED: let it read again. */
 static void m_ResumeHttpd(void)
@@ -519,12 +522,27 @@ int FsCustomLogs_Read(
     return (len > 0U) ? (int)len : FS_READ_EOF;
 }
 
-/* Never refused. While the previous close is still out, this one is dropped:
- * the file stays open until the next download's first read switches files. */
+/* The reply to a close; a close that had to wait for it goes out now. */
+static void m_CloseDone(NetRequestType *req)
+{
+    uint32_t session = LogDownload.close_session;
+
+    (void)req;
+    if (0U != session)
+    {
+        LogDownload.close_session = 0U;
+        m_SendClose(session);
+    }
+}
+
+/* Never refused. While the previous close is still out, the session waits for
+ * its reply; a newer session replaces it, since the application leaves a
+ * session for the next one anyway. */
 static void m_SendClose(uint32_t session)
 {
     NetRequestType *req;
     NetMsgLogCloseType msg;
+    NetRequestStatusType status;
 
     req = NetRequest_Get(NET_REQ_LOG_CLOSE);
     if (NULL == req)
@@ -534,7 +552,12 @@ static void m_SendClose(uint32_t session)
 
     memset(&msg, 0, sizeof(msg));
     msg.session = session;
-    (void)NetRequest_Send(req, NULL, NULL, &msg, (uint16_t)sizeof(msg));
+    status =
+        NetRequest_Send(req, NULL, m_CloseDone, &msg, (uint16_t)sizeof(msg));
+    if (NET_REQUEST_E_BUSY == status)
+    {
+        LogDownload.close_session = session;
+    }
 }
 
 void FsCustomLogs_Close(struct fs_file *file)

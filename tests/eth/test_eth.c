@@ -178,6 +178,8 @@ void test_iap_prepare_waits_for_a_late_reply_and_others_are_served(void);
 void test_log_download_reads_ahead_into_every_chunk(void);
 void test_log_download_closed_by_the_client_frees_its_chunks(void);
 void test_log_download_closed_while_its_reads_wait_never_sends_them(void);
+void test_log_download_is_not_closed_by_the_close_of_an_earlier_one(void);
+void test_log_download_close_waits_for_the_previous_one(void);
 void test_log_download_while_one_runs_answers_503_busy(void);
 void test_iap_prepare_on_a_full_channel_is_sent_once_there_is_room(void);
 void test_requests_waiting_for_room_leave_in_the_order_they_were_sent(void);
@@ -329,6 +331,9 @@ int main(void)
     RUN_ISOLATED(test_log_download_closed_by_the_client_frees_its_chunks);
     RUN_ISOLATED(test_log_download_closed_while_its_reads_wait_never_sends_them
     );
+    RUN_ISOLATED(test_log_download_is_not_closed_by_the_close_of_an_earlier_one
+    );
+    RUN_ISOLATED(test_log_download_close_waits_for_the_previous_one);
     RUN_ISOLATED(test_log_download_while_one_runs_answers_503_busy);
     RUN_ISOLATED(test_iap_prepare_on_a_full_channel_is_sent_once_there_is_room);
     RUN_ISOLATED(
@@ -2020,6 +2025,101 @@ void test_log_download_closed_while_its_reads_wait_never_sends_them(void)
     tcp_peer_run(100U);
     TEST_ASSERT_EQUAL_UINT32(0U, test_app_hooks.log_file_open_calls);
     TEST_ASSERT_EQUAL_UINT32(0U, test_app_hooks.log_file_read_calls);
+}
+
+/* A download is a session. The close of the second download has to wait for
+ * the reply to the first one's, so the third download's reads go out before
+ * it. The application has switched to the third file by then and must not
+ * close it for the second. */
+void test_log_download_is_not_closed_by_the_close_of_an_earlier_one(void)
+{
+    static TcpPeerType first;
+    static TcpPeerType second;
+    static TcpPeerType third;
+    static uint8_t log_file[LOG_FILE_LEN];
+    bool closed;
+
+    install_log_file(log_file, sizeof(log_file));
+
+    bring_up_for_tcp();
+    tcp_peer_pause_app(true);
+    fill_channel_with_formats(50440U);
+
+    http_get_start(&first, 50450U, "/logs/CAN.LOG3");
+    closed = tcp_peer_close(&first);
+    TEST_ASSERT_TRUE(closed);
+    tcp_peer_run(100U);
+
+    http_get_start(&second, 50451U, "/logs/CAN.LOG4");
+    closed = tcp_peer_close(&second);
+    TEST_ASSERT_TRUE(closed);
+    tcp_peer_run(100U);
+
+    http_get_start(&third, 50452U, "/logs/CAN.LOG5");
+    tcp_peer_pause_app(false);
+    log_get_finish(&third, log_file, sizeof(log_file));
+
+    tcp_peer_run(100U);
+    TEST_ASSERT_EQUAL_UINT32(1U, test_app_hooks.log_file_open_calls);
+    TEST_ASSERT_EQUAL_STRING(
+        "/logs/CAN.LOG5",
+        test_app_hooks.log_file_open_name
+    );
+    TEST_ASSERT_EQUAL_UINT32(1U, test_app_hooks.log_file_close_calls);
+}
+
+/* The close of a download that ends while the previous close is still out
+ * waits for that close's reply and goes out then: the file of the second
+ * download is closed too. */
+void test_log_download_close_waits_for_the_previous_one(void)
+{
+    static TcpPeerType first;
+    static TcpPeerType second;
+    static uint8_t log_file[LOG_FILE_LEN];
+    static const char req[] =
+        "GET /logs/CAN.LOG3 HTTP/1.1\r\nHost: can-sniffer.local\r\n\r\n";
+    bool connected;
+    bool sent;
+    bool fin;
+    bool closed;
+
+    install_log_file(log_file, sizeof(log_file));
+
+    bring_up_for_tcp();
+    connected = tcp_peer_connect(&first, 50470U);
+    TEST_ASSERT_TRUE(connected);
+    sent = tcp_peer_send(&first, req, sizeof(req) - 1U);
+    TEST_ASSERT_TRUE(sent);
+    /* One loop pass at a time, until the application has handled the first
+     * close: the web side drains its reply only in the next pass. */
+    for (uint32_t t = 0U;
+         (t < 5000U) && (0U == test_app_hooks.log_file_close_calls);
+         t++)
+    {
+        tcp_peer_run(1U);
+    }
+    TEST_ASSERT_EQUAL_UINT32(1U, test_app_hooks.log_file_close_calls);
+    tcp_peer_pause_net(true);
+    fin = tcp_peer_wait_fin(&first);
+    TEST_ASSERT_TRUE(fin);
+    closed = tcp_peer_close(&first);
+    TEST_ASSERT_TRUE(closed);
+
+    http_get_start(&second, 50471U, "/logs/CAN.LOG4");
+    closed = tcp_peer_close(&second);
+    TEST_ASSERT_TRUE(closed);
+    tcp_peer_run(100U);
+    TEST_ASSERT_EQUAL_UINT32(2U, test_app_hooks.log_file_open_calls);
+    TEST_ASSERT_EQUAL_UINT32(1U, test_app_hooks.log_file_close_calls);
+
+    tcp_peer_pause_net(false);
+    tcp_peer_run(100U);
+    TEST_ASSERT_EQUAL_UINT32(2U, test_app_hooks.log_file_close_calls);
+    TEST_ASSERT_EQUAL_UINT8(0U, test_app_hooks.log_file_is_open);
+    TEST_ASSERT_EQUAL_UINT32(
+        NET_CHUNK_DOWNLOAD_COUNT,
+        NetChunk_FreeCount(NET_CHUNK_POOL_DOWNLOAD)
+    );
 }
 
 /* One download at a time: a second one answers 503 busy and the first
