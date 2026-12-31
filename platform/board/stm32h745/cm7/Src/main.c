@@ -47,6 +47,7 @@
 
 #define USE_HAL_SPI_REGISTER_CALLBACKS = 1U;
 #define HSEM_ID_0                      (0U) /* HW semaphore 0*/
+#define HSEM_ID_1                      (1U) /* HW semaphore 1: held by CPU2 while it waits */
 
 // External symbols from linker script
 extern volatile char _estack;
@@ -96,9 +97,13 @@ int main(void)
     /* Enable the CPU Cache */
     CPU_CACHE_Enable();
 
+    /*HW semaphore Clock enable*/
+    __HAL_RCC_HSEM_CLK_ENABLE();
+
     /* Wait until CPU2 boots and enters in stop mode or timeout*/
+    /* (not D2CKRDY: D2 stays in DRun while the CM7 has its SRAM allocated) */
     timeout = 0xFFFF;
-    while ((__HAL_RCC_GET_FLAG(RCC_FLAG_D2CKRDY) != RESET) && (timeout-- > 0))
+    while ((HAL_HSEM_IsSemTaken(HSEM_ID_1) == 0U) && (timeout-- > 0))
         ;
     if (timeout < 0)
     {
@@ -146,9 +151,6 @@ int main(void)
         Error_Handler();
     }
 
-    /*HW semaphore Clock enable*/
-    __HAL_RCC_HSEM_CLK_ENABLE();
-
     /*Take HSEM */
     HAL_HSEM_FastTake(HSEM_ID_0);
     /*Release HSEM in order to notify the CPU2(CM4)*/
@@ -156,7 +158,7 @@ int main(void)
 
     /* wait until CPU2 wakes up from stop mode */
     timeout = 0xFFFF;
-    while ((__HAL_RCC_GET_FLAG(RCC_FLAG_D2CKRDY) == RESET) && (timeout-- > 0))
+    while ((HAL_HSEM_IsSemTaken(HSEM_ID_1) != 0U) && (timeout-- > 0))
         ;
     if (timeout < 0)
     {

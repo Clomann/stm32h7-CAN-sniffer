@@ -33,6 +33,7 @@
 /* Private typedef -----------------------------------------------------------*/
 /* Private define ------------------------------------------------------------*/
 #define HSEM_ID_0 (0U) /* HW semaphore 0*/
+#define HSEM_ID_1 (1U) /* HW semaphore 1: held by CPU2 while it waits */
 enum
 {
     TRANSFER_WAIT,
@@ -81,19 +82,29 @@ int main(void)
     /* Activate HSEM notification for Cortex-M4*/
     HAL_HSEM_ActivateNotification(__HAL_HSEM_SEMID_TO_MASK(HSEM_ID_0));
 
+    /* Tell the CM7 that this core waits for the system init */
+    HAL_HSEM_FastTake(HSEM_ID_1);
+
     /* 
     Domain D2 goes to STOP mode (Cortex-M4 in deep-sleep) waiting for Cortex-M7 to
     perform system initialization (system clock config, external memory configuration.. )   
   */
     HAL_PWREx_ClearPendingEvent();
-    HAL_PWREx_EnterSTOPMode(
-        PWR_MAINREGULATOR_ON,
-        PWR_STOPENTRY_WFE,
-        PWR_D2_DOMAIN
-    );
+    /* Check the flag before each sleep, so that an early release isn't missed */
+    while (__HAL_HSEM_GET_FLAG(__HAL_HSEM_SEMID_TO_MASK(HSEM_ID_0)) == 0U)
+    {
+        HAL_PWREx_EnterSTOPMode(
+            PWR_MAINREGULATOR_ON,
+            PWR_STOPENTRY_WFE,
+            PWR_D2_DOMAIN
+        );
+    }
 
     /* Clear HSEM flag */
     __HAL_HSEM_CLEAR_FLAG(__HAL_HSEM_SEMID_TO_MASK(HSEM_ID_0));
+
+    /* Tell the CM7 that this core runs */
+    HAL_HSEM_Release(HSEM_ID_1, 0);
 
     /* STM32H7xx HAL library initialization:
        - Systick timer is configured by default as source of time base, but user
