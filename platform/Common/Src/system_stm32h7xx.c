@@ -157,6 +157,16 @@ void SystemInit(void)
     SCB->SCR |= SCB_SCR_SEVONPEND_Msk;
 
 #ifdef CORE_CM7
+    /* .data, .bss and the DMA buffers are in D2 SRAM. Allocate it to the CM7
+     * before the startup code writes there; without this it stops as soon as
+     * the CM4 lets the D2 domain enter DStop (RM0399, RCC_AHB2ENR). */
+    RCC->AHB2ENR |=
+        RCC_AHB2ENR_D2SRAM1EN | RCC_AHB2ENR_D2SRAM2EN | RCC_AHB2ENR_D2SRAM3EN;
+    (void)RCC->AHB2ENR; /* make sure the write is done */
+    while ((RCC->CR & RCC_CR_D2CKRDY) == 0U)
+    {
+    }
+
     /* Reset the RCC clock configuration to the default reset state ------------*/
     /* Set HSION bit */
     RCC->CR |= RCC_CR_HSION;
